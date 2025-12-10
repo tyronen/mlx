@@ -1,9 +1,7 @@
-import json
+import io
 import pandas as pd
 import random
 import re
-import tempfile
-import zipfile
 import json
 from pathlib import Path
 
@@ -22,11 +20,12 @@ logging.getLogger("transformers").setLevel(logging.ERROR)
 
 # Configuration - update these paths as needed
 DEVICE = utils.get_device()
-COCO_TEST_DIR_CANDIDATES = [
-    Path("data/coco"),
+# Manifest-first: either ship a small JSON (see load_coco_index) or fall back to annotations
+COCO_URL_MANIFEST = Path("data/coco_urls.json")
+COCO_ANNOTATION_FILES = [
+    Path("data/annotations/captions_val2017.json"),
+    Path("data/annotations/captions_train2017.json"),
 ]
-COCO_TEST_ZIP_URL = "http://images.cocodataset.org/zips/test2017.zip"
-COCO_TEST_ZIP_NAME = "test2017.zip"
 
 
 def load_model(model_type="base"):
@@ -109,71 +108,46 @@ def load_clip_scorer():
 
 
 @st.cache_data(show_spinner=False)
-def load_coco_test_files():
-    """Locate COCO test images on disk and cache the file list."""
-    valid_exts = {".jpg", ".jpeg", ".png"}
-    for directory in COCO_TEST_DIR_CANDIDATES:
-        if not directory.exists():
+def load_coco_index():
+    """
+    Load a list of COCO images and (optionally) their captions.
+    Prefers a shipped manifest (data/coco_urls.json) with entries like:
+    [{"file_name": "...jpg", "url": "https://...", "id": 123, "captions": [...]}]
+    Falls back to COCO annotations files that include coco_url fields.
+    """
+    if COCO_URL_MANIFEST.exists():
+        data = json.load(open(COCO_URL_MANIFEST))
+        captions = {
+            int(item["id"]): item.get("captions", []) for item in data if "id" in item
+        }
+        return data, captions
+
+    for ann_path in COCO_ANNOTATION_FILES:
+        if not ann_path.exists():
             continue
-        image_files = sorted(
-            [p for p in directory.iterdir() if p.suffix.lower() in valid_exts]
-        )
-        if image_files:
-            return directory, image_files
-    return None, []
+        data = json.load(open(ann_path))
+        entries = []
+        for img in data.get("images", []):
+            url = img.get("coco_url")
+            if not url:
+                continue
+            entries.append(
+                {"file_name": img["file_name"], "url": url, "id": img.get("id")}
+            )
+        captions = {}
+        for ann in data.get("annotations", []):
+            captions.setdefault(ann["image_id"], []).append(ann["caption"])
+        return entries, captions
+
+    return [], {}
 
 
-def _download_and_extract_coco_test():
-    data_root = Path("data")
-    data_root.mkdir(parents=True, exist_ok=True)
-
-    status = st.status(
-        "Downloading COCO test2017 (~6GB). This runs once.", state="running"
-    )
-    progress = st.progress(0.0)
-
-    tmp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".zip")
-    tmp_path = Path(tmp_file.name)
-    try:
-        with requests.get(COCO_TEST_ZIP_URL, stream=True, timeout=120) as response:
-            response.raise_for_status()
-            total = int(response.headers.get("content-length", 0)) or None
-            downloaded = 0
-            for chunk in response.iter_content(chunk_size=1024 * 1024):
-                if not chunk:
-                    continue
-                tmp_file.write(chunk)
-                downloaded += len(chunk)
-                if total:
-                    progress.progress(min(downloaded / total, 1.0))
-        tmp_file.close()
-        status.update(label="Extracting COCO test2017 images...", state="running")
-        with zipfile.ZipFile(tmp_path, "r") as zip_ref:
-            zip_ref.extractall(data_root)
-        status.update(label="COCO test2017 ready ✅", state="complete")
-        progress.progress(1.0)
-    except Exception as exc:
-        status.update(label=f"Download failed: {exc}", state="error")
-        raise
-    finally:
-        tmp_file.close()
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except Exception:
-            pass
-
-
-@st.cache_resource(show_spinner=False)
-def ensure_coco_test_data():
-    directory, files = load_coco_test_files()
-    if files:
-        return directory, files
-    _download_and_extract_coco_test()
-    load_coco_test_files.clear()
-    directory, files = load_coco_test_files()
-    if not files:
-        raise RuntimeError("COCO test dataset download failed.")
-    return directory, files
+@st.cache_data(show_spinner=False)
+def fetch_image_bytes(url: str) -> bytes:
+    """Fetch image bytes from a remote URL (cached by Streamlit)."""
+    resp = requests.get(url, timeout=30)
+    resp.raise_for_status()
+    return resp.content
 
 
 def _top_k_top_p_filtering(logits, top_k, top_p, min_tokens_to_keep=1):
@@ -442,42 +416,43 @@ def generate_caption(
         return "Error generating caption"
 
 
-def official_caption(target):
-    data = json.load(open("data/annotations/captions_train2017.json"))
-    by_file_name = {img["file_name"]: img["id"] for img in data["images"]}
-    image_id = by_file_name.get(target)
-    captions = {}
-    for ann in data["annotations"]:
-        captions.setdefault(ann["image_id"], []).append(ann["caption"])
-    return captions.get(image_id, [])
+def lookup_captions(image_id, captions_by_id):
+    if image_id is None:
+        return []
+    return captions_by_id.get(int(image_id), [])
 
 
 def main():
     st.title("🖼️ Image Captioning Server")
 
-    # Load model and ensure COCO test images are present
+    # Load COCO index (URLs + optional captions) instead of downloading images
     try:
-        coco_dir, coco_files = ensure_coco_test_data()
+        coco_entries, captions_by_id = load_coco_index()
     except Exception as exc:
-        st.error(f"Unable to prepare COCO test dataset: {exc}")
+        st.error(f"Unable to prepare COCO index: {exc}")
         return
 
-    if not coco_files:
+    if not coco_entries:
         st.error(
-            "COCO test images not found. Please download them "
-            "to one of: data/coco_test2017, data/coco_test, data/coco/test2017, data/coco."
+            "No COCO URLs found. Provide data/coco_urls.json or a COCO annotations file "
+            "with coco_url fields (e.g., captions_val2017.json)."
         )
         return
 
     encoder, coco_model = load_models()
 
     # Initialize session state variables if they don't exist
-    if "coco_test_path" not in st.session_state:
-        st.session_state.coco_test_path = ""
+    if "coco_entry" not in st.session_state:
+        st.session_state.coco_entry = None
     if "coco_caption" not in st.session_state:
         st.session_state.coco_caption = ""
     if "ref_caption" not in st.session_state:
         st.session_state.ref_caption = []
+    if "ref_captions" not in st.session_state:
+        st.session_state.ref_captions = []
+    if st.session_state.coco_entry is None and coco_entries:
+        # Seed with a deterministic first image so the page is immediately usable
+        st.session_state.coco_entry = coco_entries[0]
 
     # Settings form
     with st.sidebar.form("generation_settings"):
@@ -524,24 +499,31 @@ def main():
 
     # Image selection (outside form so it updates immediately)
     if st.button("Random test image 🚀"):
-        st.session_state.coco_test_path = str(random.choice(coco_files))
+        st.session_state.coco_entry = random.choice(coco_entries)
         # Clear previous captions when image changes
         st.session_state.coco_caption = ""
         st.session_state.ref_captions = []
         # We want to trigger generation immediately for a new image
         submitted = True
 
-    image_path = st.session_state.coco_test_path
-    if image_path:
-        image = Image.open(image_path).convert("RGB")
-        # remove leading zeros from image path
-        image_id = Path(image_path).name.lstrip("0").replace(".jpg", "")
-        image_url = f"https://cocodataset.org/#explore?id={image_id}"
-        st.html(f"Image: <a href='{image_url}' target='_blank'>{image_id}</a>")
+    entry = st.session_state.coco_entry
+    if entry:
+        try:
+            image_bytes = fetch_image_bytes(entry["url"])
+            image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        except Exception as exc:
+            st.error(f"Failed to load image: {exc}")
+            return
+
+        image_id = str(entry.get("id") or Path(entry["file_name"]).stem).lstrip("0")
+        image_link = (
+            entry.get("url") or f"https://cocodataset.org/#explore?id={image_id}"
+        )
+        st.html(f"Image: <a href='{image_link}' target='_blank'>{image_id}</a>")
         st.image(image)
 
         # Only generate if button pressed or new image selected
-        if submitted or (st.session_state.coco_caption == "" and image_path):
+        if submitted or (st.session_state.coco_caption == "" and entry):
             with st.spinner("Generating caption..."), torch.no_grad():
                 # Preprocess image
                 inputs = encoder.processor(images=image, return_tensors="pt")
@@ -576,7 +558,7 @@ def main():
                             cleaner_tokenizer, cleaner_model, coco_caption
                         )
 
-                ref_captions = official_caption(image_path.split("/")[-1])
+                ref_captions = lookup_captions(entry.get("id"), captions_by_id)
                 st.session_state.coco_caption = coco_caption
                 st.session_state.ref_captions = ref_captions
 

@@ -214,8 +214,11 @@ class ImageEncoder(nn.Module):
             dtype=torch.bfloat16,
         )
         # Use only the vision model, not the text model
-        # On MPS, keep the encoder in float32 to avoid dtype mismatch in MPS matmul.
-        vision_dtype = torch.float32 if self.device.type == "mps" else torch.bfloat16
+        # On MPS and CPU, keep the encoder in float32 to avoid dtype mismatch
+        # with downstream float32 projection weights. Only use BF16 on CUDA.
+        vision_dtype = (
+            torch.float32 if self.device.type in ("mps", "cpu") else torch.bfloat16
+        )
         self.model = full_model.vision_model.to(self.device, dtype=vision_dtype)
 
         # Freeze the pre-trained weights
@@ -224,11 +227,11 @@ class ImageEncoder(nn.Module):
 
     def forward(self, pixel_values):
         model_device = next(self.model.parameters()).device
-        is_mps_runtime = (model_device.type == "mps") or (self.device.type == "mps")
+        is_float32_runtime = model_device.type in ("mps", "cpu")
         autocast_ctx = (
             torch.autocast("cuda") if model_device.type == "cuda" else nullcontext()
         )
-        if is_mps_runtime:
+        if is_float32_runtime:
             pixel_values = pixel_values.to(model_device, dtype=torch.float32)
         else:
             pixel_values = pixel_values.to(model_device, dtype=torch.bfloat16)

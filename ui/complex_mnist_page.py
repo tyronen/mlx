@@ -7,22 +7,24 @@ import torch
 from PIL import Image, ImageOps
 from streamlit_drawable_canvas import st_canvas
 from torchvision import transforms
-
+import logging
 from common import utils
 from models import complex_mnist
 
 device = utils.get_device()
+utils.setup_logging()
 
 
 @st.cache_resource
 def load_model():
     checkpoint = torch.load(complex_mnist.COMPLEX_MODEL_FILE, map_location=device)
     config = checkpoint["config"]
+    logging.info(f"config: {config}")
 
     # keep only the arguments that ComplexTransformer’s __init__ expects
     ctor_keys = inspect.signature(complex_mnist.ComplexTransformer).parameters
     ctor_cfg = {k: v for k, v in config.items() if k in ctor_keys}
-
+    logging.info(f"Constructor config: {ctor_cfg}")
     model = complex_mnist.ComplexTransformer(**ctor_cfg)
 
     # Strip torch.compile prefixes if present

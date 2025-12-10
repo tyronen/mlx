@@ -108,11 +108,12 @@ On some hardwares, CUDA registers as unavailable. You can run `check_gpu.py` to 
 python -m training.image_caption.download_coco
 python -m training.image_caption.synthetic_generator
 python -m training.image_caption.fix_metadata
-python -m training.image_caption.precompute_images --max_vision_tokens 64 --official_captions
-python -m training.image_caption.train_models --epochs 12 --official_captions --max_vision_tokens 64 --accumulation_steps 4 --max_batch_size 512
-python -m training.image_caption.train_models --epochs 3 --official_captions --max_vision_tokens 128 --accumulation_steps 4 --max_batch_size 512 --finetune_from data/official_coco_model.pth
-python -m training.image_caption.train_models --epochs 3 --max_vision_tokens 128 --accumulation_steps 4 --max_batch_size 512 --finetune_from data/official_coco_model.pth
+python -m training.image_caption.precompute_images --max_vision_tokens 257 --official_captions
+python -m training.image_caption.train_models --epochs 20 --official_captions --max_vision_tokens 257 --accumulation_steps 4 --max_batch_size 512
+python -m training.image_caption.train_models --epochs 6 --max_vision_tokens 257 --accumulation_steps 4 --max_batch_size 512 --finetune_from data/official_coco_model.pth
 ```
+
+Before inference, run `python -m training.image_caption.coco_urls` to download the validation set image URLs to infer with. You can also use `--split=test` if you want to use Coco's test set, but that does not come with reference captions.
 
 ## Week 5a - Urban sounds
 

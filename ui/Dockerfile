@@ -22,6 +22,8 @@ COPY data/word2vec_skipgram.pth /app/data/
 COPY data/twin_towers.pth /app/data/
 COPY data/redis_dump.rdb /app/data/
 COPY data/complex_mnist.pth /app/data/
+COPY data/base_coco_model.pth /app/data/
+COPY data/coco_urls.json /app/data/
 
 # Copy source code
 COPY common/ /app/common/

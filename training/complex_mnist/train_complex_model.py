@@ -7,7 +7,6 @@ from torch.optim import Optimizer
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 from torch.utils.data import DataLoader, TensorDataset
 import logging
-import subprocess
 
 from tqdm import tqdm
 
