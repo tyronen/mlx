@@ -30,13 +30,10 @@ COCO_TEST_ZIP_NAME = "test2017.zip"
 
 
 def load_model(model_type="base"):
-    filename = (
-        image_caption_utils.OFFICIAL_COCO_MODEL_FILE
-        if model_type == "official"
-        else image_caption_utils.BASE_COCO_MODEL_FILE
-    )
 
-    checkpoint = torch.load(filename, map_location=DEVICE)
+    checkpoint = torch.load(
+        image_caption_utils.BASE_COCO_MODEL_FILE, map_location=DEVICE
+    )
     model = image_caption.CombinedTransformer(
         model_dim=checkpoint["model_dim"],
         ffn_dim=checkpoint["ffn_dim"],
@@ -98,11 +95,11 @@ def refine_caption_grammar(tokenizer, model, draft_caption):
 
 
 @st.cache_resource
-def load_models(model_type="base"):
+def load_models():
     """Load the trained model"""
     encoder = image_caption.ImageEncoder(max_vision_tokens=257)
-    coco_model = load_model(model_type=model_type)
-    st.success(f"Loaded {model_type} model successfully!")
+    coco_model = load_model()
+    st.success(f"Loaded model successfully!")
     return encoder, coco_model
 
 
@@ -472,15 +469,7 @@ def main():
         )
         return
 
-    model_choice = st.sidebar.radio(
-        "Model Version",
-        ["Synthetic Fine-tuned", "Foundation (Official)"],
-        index=0,
-        help="Switch between the style-adapted model, trained on the official captions and synthetic ones we generated and the foundation model trained only on official captions.",
-    )
-    model_type = "base" if model_choice == "Synthetic Fine-tuned" else "official"
-
-    encoder, coco_model = load_models(model_type=model_type)
+    encoder, coco_model = load_models()
 
     # Initialize session state variables if they don't exist
     if "coco_test_path" not in st.session_state:
