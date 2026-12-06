@@ -26,7 +26,7 @@ services:
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
-    command: streamlit run ui/webserver.py --server.port=${PORT} --server.address=0.0.0.0
+    command: uv run --group ui streamlit run ui/webserver.py --server.port=${PORT} --server.address=0.0.0.0
     restart: unless-stopped
 
 volumes:

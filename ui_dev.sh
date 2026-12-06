@@ -20,7 +20,10 @@ done
 echo "✅ Redis is ready, starting Streamlit..."
 
 # Start Streamlit locally (not in Docker)
-streamlit run ui/webserver.py --server.port=$PORT --server.address=0.0.0.0 --server.fileWatcherType=poll  --server.folderWatchBlacklist="torch"
+# --group ui: syncs base deps (torch, transformers, datasets) + ui group
+# (streamlit, torchvision, ...). The api group is excluded: it contains
+# packages with native builds (webrtc-*) that don't compile on macOS.
+uv run --group ui streamlit run ui/webserver.py --server.port=$PORT --server.address=0.0.0.0 --server.fileWatcherType=poll  --server.folderWatchBlacklist="torch"
 
 # Cleanup on exit
 echo "🛑 Shutting down Redis..."

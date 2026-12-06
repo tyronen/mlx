@@ -1,7 +1,7 @@
-FROM pytorch/pytorch:2.8.0-cuda12.9-cudnn9-runtime
+FROM pytorch/pytorch:2.15.0-cuda13.2-cudnn9-runtime
 # Install your requirements
-COPY ui/requirements.txt .
-RUN pip install -r requirements.txt
+COPY pyproject.toml .
+RUN uv sync --group ui
 
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 \
