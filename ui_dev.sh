@@ -11,9 +11,10 @@ docker_compose() {
 echo "🚀 Starting Redis with Docker Compose..."
 docker_compose up -d redis || exit 1
 
-# Wait for Redis to be ready
+# Wait for Redis to be ready (via the container's own redis-cli,
+# so no host redis install is needed)
 echo "⏳ Waiting for Redis to be ready..."
-until redis-cli ping > /dev/null 2>&1; do
+until docker_compose exec -T redis redis-cli ping > /dev/null 2>&1; do
     sleep 1
 done
 

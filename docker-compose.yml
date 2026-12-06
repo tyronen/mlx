@@ -1,32 +1,23 @@
+# State-only compose file: the single thing that still needs Docker is
+# redis-stack. ui/msmarco_search/main.py issues FT.SEARCH KNN vector queries,
+# which require the RediSearch module -- plain redis (brew/apt) won't do.
+# Everything Python (training, api, ui) runs natively under uv on every
+# machine; this file just provides identical state on Mac, RunPod and prod.
 services:
-  init-redis:
-    image: docker.io/tyronen24/ui:latest
-    volumes:
-      - redis_data:/data
-    command: sh -c "cp /app/data/redis_dump.rdb /data/redis_dump.rdb 2>/dev/null || true && chown -R 999:999 /data"
-
   redis:
     image: redis/redis-stack:latest
-    container_name: redis
     ports:
       - "6379:6379"
     volumes:
       - redis_data:/data
-    command: redis-server --dir /data --dbfilename redis_dump.rdb --protected-mode no --loadmodule /opt/redis-stack/lib/redisearch.so
-    depends_on:
-      - init-redis
-    restart: unless-stopped
-
-  app:
-    image: docker.io/tyronen24/ui:latest
-    ports:
-      - "${PORT}:${PORT}"
-    depends_on:
-      - redis
-    environment:
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-    command: uv run --group ui streamlit run ui/webserver.py --server.port=${PORT} --server.address=0.0.0.0
+      # Seed dump (model artifacts live here too for native deploys).
+      # Missing file is fine: the cp no-ops and redis starts empty.
+      - ./data:/seed:ro
+    command: >
+      sh -c "cp /seed/redis_dump.rdb /data/redis_dump.rdb 2>/dev/null || true
+      && chown -R 999:999 /data
+      && redis-server --dir /data --dbfilename redis_dump.rdb --protected-mode no
+      --loadmodule /opt/redis-stack/lib/redisearch.so"
     restart: unless-stopped
 
 volumes:

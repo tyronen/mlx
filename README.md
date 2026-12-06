@@ -49,23 +49,31 @@ Run `python -m training.hn_predict.train_hurdle_model` to actually train the mod
 
 A simple server environment like AWS Lightsail will do the job.
 
-1. Install Docker Engine on your server. Docker should be runnable by someone other than root. Follow the instructions on the Docker website.
-2. Docker Desktop on your dev machine must have containerd enabled.
-3. Debug locally.
+One-time server setup (run manually once on the server):
+
+```
+git clone <repo> ~/mlx
+curl -LsSf astral.sh/uv/install.sh | sh
+mkdir -p ~/.config/systemd/user && cp ~/mlx/ui/mlx-ui.service ~/.config/systemd/user/
+systemctl --user enable --now mlx-ui && loginctl enable-linger $USER
+```
+
+1. Install Docker Engine on your server (redis-stack only; all Python runs natively under uv). Docker should be runnable by someone other than root. Follow the instructions on the Docker website.
+2. Debug locally.
 
 ```
 export ENV=./.env.dev
 ./ui_dev.sh
 ```
 
-4. Build full image on your dev machine:
+3. Stage the prod path locally (native, no image build):
 
 ```
-./build.sh
-./ui_staging.sh
+docker compose up -d redis
+PORT=8000 ./ui/prod_runner.sh
 ```
 
-5. Start on your server:
+4. Deploy to your server:
 
 ```
 ./deploy.sh
@@ -83,8 +91,8 @@ export ENV=./.env.dev
 8. Download `data/twin_towers.pth` from GPU.
 9. On the UX machine run `./ui_dev.sh`
 10. While Redis and the webserver are running, run `python -m training.store_documents`. This builds the index.
-11. Test the Docker setup with `./ui_staging.sh`
-12. If it works, push it with `./deploy.sh`
+11. Stage the prod path natively with `docker compose up -d redis` + `PORT=8000 ./ui/prod_runner.sh`
+12. If it works, ship it with `./deploy.sh`
 
 ## Week 3 - 4-way image recogniser
 
