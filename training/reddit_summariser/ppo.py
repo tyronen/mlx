@@ -5,20 +5,13 @@ import wandb
 from datasets import load_dataset
 from peft import LoraConfig, get_peft_model
 from torch.utils.data import DataLoader
-from transformers import (
-    AutoModelForSequenceClassification,
-    GenerationConfig,
-    AutoConfig,
-    DataCollatorWithPadding,
-)
-from transformers import AutoTokenizer, AutoModelForCausalLM
-from trl import (
-    PPOConfig,
-    PPOTrainer,
-    create_reference_model,
-)
+from transformers import (AutoConfig, AutoModelForCausalLM,
+                          AutoModelForSequenceClassification, AutoTokenizer,
+                          DataCollatorWithPadding, GenerationConfig)
+from trl import PPOConfig, PPOTrainer, create_reference_model
 
-import utils
+from common import utils
+from models import reddit_summariser
 
 scaling_factor = 100
 device = utils.get_device()
@@ -116,7 +109,7 @@ def get_train_dataloader(ppo_trainer):
 def main():
     wandb.init(entity="mlx-institute", project="ppo")
 
-    tokenizer = AutoTokenizer.from_pretrained(utils.BASE, trust_remote_code=True)
+    tokenizer = AutoTokenizer.from_pretrained(reddit_summariser.BASE, trust_remote_code=True)
     tokenizer.pad_token = tokenizer.eos_token
     dataset = build_dataset(
         dataset_name="CarperAI/openai_summarize_tldr",
@@ -125,7 +118,7 @@ def main():
         input_max_text_length=1000,
     )
     ppo_model = AutoModelForCausalLM.from_pretrained(
-        utils.SFT_DIR,
+        reddit_summariser.SFT_DIR,
         torch_dtype=torch.bfloat16,
         trust_remote_code=True,
     )
@@ -150,7 +143,7 @@ def main():
     ppo_model.config.return_dict = True  # make forward return a ModelOutput
 
     # load the HF config you already have on disk
-    base_cfg = AutoConfig.from_pretrained(utils.SFT_DIR)
+    base_cfg = AutoConfig.from_pretrained(reddit_summariser.SFT_DIR)
 
     # turn that into a GenerationConfig (a dataclass)
     gen_cfg = GenerationConfig(**base_cfg.to_dict())
@@ -165,9 +158,9 @@ def main():
         f"Reference model parameters to be updated:\n{print_number_of_trainable_model_parameters(ref_model)}\n"
     )
 
-    rw_tokenizer = AutoTokenizer.from_pretrained(utils.REWARD_DIR)
+    rw_tokenizer = AutoTokenizer.from_pretrained(reddit_summariser.REWARD_DIR)
     rw_model = AutoModelForSequenceClassification.from_pretrained(
-        utils.REWARD_DIR,
+        reddit_summariser.REWARD_DIR,
         torch_dtype=torch.bfloat16,
         trust_remote_code=True,
         ignore_mismatched_sizes=True,
@@ -175,7 +168,7 @@ def main():
     rw_model.config.return_dict = True
     print("Reward model created")
     value_model = AutoModelForSequenceClassification.from_pretrained(
-        utils.SFT_DIR,
+        reddit_summariser.SFT_DIR,
         torch_dtype=torch.bfloat16,
         trust_remote_code=True,
         num_labels=1,
@@ -264,13 +257,13 @@ def main():
             "throughput/updates_per_s": updates_per_sec,
         }
     )
-    ppo_trainer.save_model(utils.PPO_DIR)
+    ppo_trainer.save_model(reddit_summariser.PPO_DIR)
     ppo_trainer.generate_completions()
-    mean, std = utils.evaluate_normalized_reward_score(
+    mean, std = reddit_summariser.evaluate_normalized_reward_score(
         ref_model, rw_model, rw_tokenizer, dataset["test"], tokenizer, num_samples=20
     )
     print(f"Ref model: mean: {mean:.2f} std: {std:.2f}")
-    mean, std = utils.evaluate_normalized_reward_score(
+    mean, std = reddit_summariser.evaluate_normalized_reward_score(
         ppo_model, rw_model, rw_tokenizer, dataset["test"], tokenizer, num_samples=20
     )
     print(f"PPO model: mean: {mean:.2f} std: {std:.2f}")

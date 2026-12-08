@@ -23,27 +23,27 @@ Week 0's project (written before the course started) was to use CNN to do single
 You can train the model with:
 
 ```
-pip install -r training/requirements.txt -c training/constraints.txt
-python -m training.train_mnist_cnn --model_path data/mnist_cnn.pth
+uv sync --group training
+uv run python -m training.train_mnist_cnn --model_path data/mnist_cnn.pth
 ```
 
 ## Week 1 - Hacker News Predictor
 
 ### On the dev machine
 
-`python -m training.hn_predict.prepare_indices` prepares preliminary word indices used to train title embeddings.
+`uv run python -m training.hn_predict.prepare_indices` prepares preliminary word indices used to train title embeddings.
 
-`python -m training.hn_predict.process_items` takes the OpenPipe/HackerNews dataset and backfills a lot of user data - at post time! into it and creates a new file, `data/posts.parquet`. This needs large RAM and disk space but no GPU.
+`uv run python -m training.hn_predict.process_items` takes the OpenPipe/HackerNews dataset and backfills a lot of user data - at post time! into it and creates a new file, `data/posts.parquet`. This needs large RAM and disk space but no GPU.
 
-`python -m training.hn_predict.build_cache` needs to run to prepare a cache used both at the next step and at inference.
+`uv run python -m training.hn_predict.build_cache` needs to run to prepare a cache used both at the next step and at inference.
 
-`python -m training.hn_predict.mp_preprocess_data` takes the input data and cache and preprocesses it into large tensor files in both training and test sets.
+`uv run python -m training.hn_predict.mp_preprocess_data` takes the input data and cache and preprocesses it into large tensor files in both training and test sets.
 
 These scripts produce two final input files: `train.pt` and `val.pt`. Upload these to your GPU machine.
 
 ### On the GPU
 
-Run `python -m training.hn_predict.train_hurdle_model` to actually train the model. The best output will be in `data/best_quantile_epoch_n.pth` choose the highest value of `n` from the most recent run. Download this to your deployment machine for inference.
+Run `uv run python -m training.hn_predict.train_hurdle_model` to actually train the model. The best output will be in `data/best_quantile_epoch_n.pth` choose the highest value of `n` from the most recent run. Download this to your deployment machine for inference.
 
 ### Inference
 
@@ -81,16 +81,16 @@ PORT=8000 ./ui/prod_runner.sh
 
 ## Week 2 - MS Marco Search
 
-1. On your dev machine, run `python -m training.msmarco_search.word2vec_prereq`.
+1. On your dev machine, run `uv run python -m training.msmarco_search.word2vec_prereq`.
 2. Upload the directory `data/msmarco_search` to your GPU.
-3. On the GPU run `python -m training.msmarco_search.word2vec`
+3. On the GPU run `uv run python -m training.msmarco_search.word2vec`
 4. Download `data/word2vec_skipgram.pth` back to dev
-5. On dev, run `python -m training.msmarco_search.preprocess_data`
+5. On dev, run `uv run python -m training.msmarco_search.preprocess_data`
 6. Upload `data/ms_marco_data.pt` back to GPU.
-7. On GPU run `python -m training.msmarco_search.train_models`
+7. On GPU run `uv run python -m training.msmarco_search.train_models`
 8. Download `data/twin_towers.pth` from GPU.
 9. On the UX machine run `./ui_dev.sh`
-10. While Redis and the webserver are running, run `python -m training.store_documents`. This builds the index.
+10. While Redis and the webserver are running, run `uv run python -m training.store_documents`. This builds the index.
 11. Stage the prod path natively with `docker compose up -d redis` + `PORT=8000 ./ui/prod_runner.sh`
 12. If it works, ship it with `./deploy.sh`
 
@@ -98,10 +98,10 @@ PORT=8000 ./ui/prod_runner.sh
 
 ```
 # dev machine
-python -m training.complex_mnist.create_composite_images
+uv run python -m training.complex_mnist.create_composite_images
 rsync data/composite*.pt <GPU>:/<path>/data/
 # GPU
-python -m training.complex_mnist.train_complex_model
+uv run python -m training.complex_mnist.train_complex_model
 # dev machine
 rsync <GPU>L:/path/data/complex_mnist.pth data/
 ./ui_dev.sh
@@ -113,24 +113,37 @@ On some hardwares, CUDA registers as unavailable. You can run `check_gpu.py` to 
 
 ```
 # Generate synthetic dataset from COCO
-python -m training.image_caption.download_coco
-python -m training.image_caption.synthetic_generator
-python -m training.image_caption.fix_metadata
-python -m training.image_caption.precompute_images --max_vision_tokens 257 --official_captions
-python -m training.image_caption.train_models --epochs 20 --official_captions --max_vision_tokens 257 --accumulation_steps 4 --max_batch_size 512
-python -m training.image_caption.train_models --epochs 6 --max_vision_tokens 257 --accumulation_steps 4 --max_batch_size 512 --finetune_from data/official_coco_model.pth
+uv run python -m training.image_caption.download_coco
+uv run python -m training.image_caption.synthetic_generator
+uv run python -m training.image_caption.fix_metadata
+uv run python -m training.image_caption.precompute_images --max_vision_tokens 257 --official_captions
+uv run python -m training.image_caption.train_models --epochs 20 --official_captions --max_vision_tokens 257 --accumulation_steps 4 --max_batch_size 512
+uv run python -m training.image_caption.train_models --epochs 6 --max_vision_tokens 257 --accumulation_steps 4 --max_batch_size 512 --finetune_from data/official_coco_model.pth
 ```
 
-Before inference, run `python -m training.image_caption.coco_urls` to download the validation set image URLs to infer with. You can also use `--split=test` if you want to use Coco's test set, but that does not come with reference captions.
+Before inference, run `uv run python -m training.image_caption.coco_urls` to download the validation set image URLs to infer with. You can also use `--split=test` if you want to use Coco's test set, but that does not come with reference captions.
 
 ## Week 5a - Urban sounds
 
 ```
 # GPU
-python -m training.urban_sounds.audio_data
-python -m training.urban_sounds.train_model
+uv run python -m training.urban_sounds.audio_data
+uv run python -m training.urban_sounds.train_model
 ```
 
 This was demonstration exercise which merely attempted to train the model, not use it.
 
 ## Week 5b - Audio transcode
+
+This does not have training of its own. Instead, we have live single-step gradient descent. The backend therefore requires a GPU. Run it with  `uv run python api/server.py`. 
+
+This has a separate UX written in TypeScript. Run it with `cd audio_transcode && npm run dev`.
+
+## Week 6 - Reddit summariser
+
+```
+# GPU
+uv run python -m training.reddit_summariser.sft
+uv run python -m training.reddit_summariser.reward
+uv run python -m training.reddit_summariser.ppo
+```

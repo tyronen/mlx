@@ -4,14 +4,12 @@ import torch
 import wandb
 from datasets import load_dataset
 from peft import LoraConfig, get_peft_model
-from transformers import (
-    AutoTokenizer,
-    AutoModelForCausalLM,
-    EarlyStoppingCallback,
-)
+from transformers import (AutoModelForCausalLM, AutoTokenizer,
+                          EarlyStoppingCallback)
 from trl import SFTConfig, SFTTrainer
 
-import utils
+from common import utils
+from models import reddit_summariser
 
 scaling_factor = 20
 
@@ -28,11 +26,11 @@ def main():
     device = utils.get_device()
     wandb.init(entity="mlx-institute", project="sft")
 
-    tokenizer = AutoTokenizer.from_pretrained(utils.BASE)
+    tokenizer = AutoTokenizer.from_pretrained(reddit_summariser.BASE)
     tokenizer.pad_token = tokenizer.eos_token
 
     model = AutoModelForCausalLM.from_pretrained(
-        utils.BASE,
+        reddit_summariser.BASE,
         attn_implementation="flash_attention_2",  # ❶ fast kernels
         use_cache=False,
         torch_dtype=torch.bfloat16,
@@ -82,7 +80,7 @@ def main():
         lr_scheduler_type="constant_with_warmup",
         max_steps=steps_per_epoch,
         optim="adamw_torch_fused",  # fused optimiser
-        output_dir=utils.SFT_DIR,
+        output_dir=reddit_summariser.SFT_DIR,
         per_device_eval_batch_size=4 * per_device_train_batch_size,
         per_device_train_batch_size=per_device_train_batch_size,
         report_to="wandb",
@@ -114,7 +112,7 @@ def main():
         full_enc = tokenizer(
             full_text,
             truncation=True,
-            max_length=utils.max_input_length,
+            max_length=reddit_summariser.max_input_length,
             padding="max_length",
         )
         input_ids = full_enc["input_ids"]
@@ -157,8 +155,8 @@ def main():
     end = time.time()
     print(f"WALL CLOCK training time: {end - start:.2f} seconds")
     model = model.merge_and_unload()
-    model.save_pretrained(utils.SFT_DIR)
-    tokenizer.save_pretrained(utils.SFT_DIR)
+    model.save_pretrained(reddit_summariser.SFT_DIR)
+    tokenizer.save_pretrained(reddit_summariser.SFT_DIR)
     wandb.finish(0)
 
 

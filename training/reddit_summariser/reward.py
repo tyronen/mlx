@@ -7,20 +7,15 @@ import torch
 import torch.nn as nn
 import wandb
 from datasets import load_dataset
-from peft import get_peft_model, LoraConfig
+from peft import LoraConfig, get_peft_model
 from torch.utils.data import Dataset, Subset
 from tqdm import tqdm
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    TrainingArguments,
-    Trainer,
-    AutoModelForSequenceClassification,
-    PreTrainedModel,
-)
+from transformers import (AutoModelForCausalLM,
+                          AutoModelForSequenceClassification, AutoTokenizer,
+                          PreTrainedModel, Trainer, TrainingArguments)
 from transformers.modeling_outputs import SequenceClassifierOutput
 
-import utils
+from common import utils
 
 scaling_factor = 20
 
@@ -179,8 +174,8 @@ def compute_metrics(eval_preds):
 
 
 def cache_pairwise_dataset(tokenizer, cache_path, split):
-    tmp_path = f"{utils.TMP_DIR}/{cache_path}"
-    data_path = f"{utils.DATA_DIR}/{cache_path}"
+    tmp_path = f"{reddit_summariser.TMP_DIR}/{cache_path}"
+    data_path = f"{reddit_summariser.DATA_DIR}/{cache_path}"
 
     # 1. If the file exists in /tmp, load from there
     if os.path.exists(tmp_path):
@@ -198,7 +193,7 @@ def cache_pairwise_dataset(tokenizer, cache_path, split):
     # 3. Else, build and save to both data/ and /tmp
     print("Building PairwiseDataset and caching...")
     pairs = create_comparison_dataset("CarperAI/openai_summarize_comparisons", split)
-    dataset = PairwiseDataset(pairs, tokenizer, max_length=utils.max_input_length)
+    dataset = PairwiseDataset(pairs, tokenizer, max_length=reddit_summariser.max_input_length)
     tensor_dict = {
         "chosen_input_ids": dataset.chosen_input_ids,
         "chosen_attn_masks": dataset.chosen_attn_masks,
@@ -216,11 +211,11 @@ def run():
     wandb.init(entity="mlx-institute", project="reward", config=config)
     hyperparameters = dict(wandb.config)
     wandb.run.name = f"lr={hyperparameters['learning_rate']},warmup={hyperparameters['warmup_steps']}"
-    tokenizer = AutoTokenizer.from_pretrained(utils.SFT_DIR)
+    tokenizer = AutoTokenizer.from_pretrained(reddit_summariser.SFT_DIR)
     tokenizer.pad_token = tokenizer.eos_token
 
-    if not os.path.exists(utils.REWARD_DIR):
-        os.mkdir(utils.REWARD_DIR)
+    if not os.path.exists(reddit_summariser.REWARD_DIR):
+        os.mkdir(reddit_summariser.REWARD_DIR)
 
     per_device_batch_size = 4
     gradient_accumulation_steps = 4
@@ -246,7 +241,7 @@ def run():
         max_grad_norm=1.0,
         max_steps=steps_per_epoch,
         num_train_epochs=1,
-        output_dir=utils.REWARD_DIR,
+        output_dir=reddit_summariser.REWARD_DIR,
         per_device_eval_batch_size=per_device_batch_size,
         per_device_train_batch_size=per_device_batch_size,
         remove_unused_columns=False,
@@ -259,7 +254,7 @@ def run():
 
     # Initialize the reward model from the (supervised) fine-tuned Qwen
     model = AutoModelForCausalLM.from_pretrained(
-        utils.SFT_DIR, torch_dtype=torch.bfloat16
+        reddit_summariser.SFT_DIR, torch_dtype=torch.bfloat16
     )
     lora_cfg = LoraConfig(
         r=16,  # rank of LoRA matrices
@@ -300,16 +295,16 @@ def run():
     config = merged.config
     config.problem_type = "regression"
     config.num_labels = 1
-    merged.save_pretrained(f"{utils.REWARD_DIR}/merged")
+    merged.save_pretrained(f"{reddit_summariser.REWARD_DIR}/merged")
     sc_model = AutoModelForSequenceClassification.from_pretrained(
-        f"{utils.REWARD_DIR}/merged",
+        f"{reddit_summariser.REWARD_DIR}/merged",
         trust_remote_code=True,
         config=config,
         ignore_mismatched_sizes=True,
     )
     sc_model.score.weight.data = model.score.weight.data.clone()
-    sc_model.save_pretrained(utils.REWARD_DIR)
-    tokenizer.save_pretrained(utils.REWARD_DIR)
+    sc_model.save_pretrained(reddit_summariser.REWARD_DIR)
+    tokenizer.save_pretrained(reddit_summariser.REWARD_DIR)
     wandb.finish(0)
 
 
