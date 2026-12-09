@@ -4,6 +4,7 @@ import os
 import random
 import string
 
+import db
 import pandas as pd
 import streamlit as st
 import torch
@@ -11,7 +12,6 @@ from PIL import Image, ImageOps
 from streamlit_drawable_canvas import st_canvas
 from torchvision import transforms
 
-import db
 from common import utils
 from models import CNN
 
@@ -170,6 +170,7 @@ def main():
         width=280,
         height=280,
         drawing_mode="freedraw",
+        return_image_data=True,
         key=st.session_state.canvas_key,
     )
 

@@ -1,4 +1,5 @@
 import inspect
+import logging
 import random
 import string
 
@@ -7,7 +8,7 @@ import torch
 from PIL import Image, ImageOps
 from streamlit_drawable_canvas import st_canvas
 from torchvision import transforms
-import logging
+
 from common import utils
 from models import complex_mnist
 
@@ -44,6 +45,10 @@ def load_model():
 
 def preprocess_image(image_data):
     """Preprocess one 280×280 canvas → (1, 28, 28) normalised tensor."""
+    if image_data is None:
+        # Empty canvas (never drawn on) — treat as blank digit.
+        return torch.zeros(28, 28)
+
     image = Image.fromarray(image_data).convert("L")
 
     # tight crop around the drawing
@@ -107,10 +112,10 @@ def make_canvas(key_index):
         stroke_width=15,
         stroke_color="white",
         background_color="black",
-        display_toolbar=False,
         width=280,
         height=280,
         drawing_mode="freedraw",
+        return_image_data=True,
         key=st.session_state.canvas_keys[key_index],
     )
 
@@ -118,6 +123,7 @@ def make_canvas(key_index):
 def main():
     if "has_prediction" not in st.session_state:
         st.session_state.has_prediction = False
+        st.session_state.prediction = None
     if "canvas_keys" not in st.session_state:
         st.session_state.canvas_keys = [
             random_string(),
