@@ -3,18 +3,18 @@ import logging
 import os
 from datetime import datetime
 
-import openai
 import streamlit as st
 import torch
-from transformers import AutoModelForCausalLM, AutoModelForSequenceClassification, AutoTokenizer
+from openai import OpenAI
+from transformers import (AutoModelForCausalLM,
+                          AutoModelForSequenceClassification, AutoTokenizer)
 
 from common import utils
-from models import reddit_summariser
+from models.reddit_summariser import PPO_DIR, REWARD_DIR, SFT_DIR
 
 # Page config
-st.set_page_config(
-    page_title="Reddit Summary Model Comparison", page_icon="🤖", layout="wide"
-)
+st.set_page_config(page_title="Reddit Summary Model Comparison", page_icon="🤖", layout="wide")
+
 
 @st.cache_resource
 def load_models() -> tuple[bool, dict]:
@@ -24,25 +24,21 @@ def load_models() -> tuple[bool, dict]:
         models = {}
 
         logging.info("Loading SFT tokenizer")
-        models["sft_tokenizer"] = AutoTokenizer.from_pretrained(reddit_summariser.SFT_DIR)
+        models["sft_tokenizer"] = AutoTokenizer.from_pretrained(SFT_DIR)
         logging.info("Loading SFT model")
-        models["sft_model"] = AutoModelForCausalLM.from_pretrained(reddit_summariser.SFT_DIR).to(
-            device
-        )
+        models["sft_model"] = AutoModelForCausalLM.from_pretrained(SFT_DIR).to(device)
 
         logging.info("Loading reward tokenizer")
-        models["reward_tokenizer"] = AutoTokenizer.from_pretrained(reddit_summariser.REWARD_DIR)
+        models["reward_tokenizer"] = AutoTokenizer.from_pretrained(REWARD_DIR)
         logging.info("Loading reward model")
-        models["reward_model"] = AutoModelForSequenceClassification.from_pretrained(
-            reddit_summariser.REWARD_DIR
-        ).to(device)
-
-        logging.info("Loading PPO tokenizer")
-        models["ppo_tokenizer"] = AutoTokenizer.from_pretrained(reddit_summariser.PPO_DIR)
-        logging.info("Loading PPO model")
-        models["ppo_model"] = AutoModelForCausalLM.from_pretrained(reddit_summariser.PPO_DIR).to(
+        models["reward_model"] = AutoModelForSequenceClassification.from_pretrained(REWARD_DIR).to(
             device
         )
+
+        logging.info("Loading PPO tokenizer")
+        models["ppo_tokenizer"] = AutoTokenizer.from_pretrained(PPO_DIR)
+        logging.info("Loading PPO model")
+        models["ppo_model"] = AutoModelForCausalLM.from_pretrained(PPO_DIR).to(device)
 
         models["device"] = device
 
@@ -69,9 +65,7 @@ class ModelManager:
                 st.session_state.models_loaded = True
                 return True
             else:
-                st.error(
-                    f"Error loading models: {models.get('error', 'Unknown error')}"
-                )
+                st.error(f"Error loading models: {models.get('error', 'Unknown error')}")
                 return False
         return True
 
@@ -92,11 +86,7 @@ class SummaryGenerator:
 
     def generate_sft_summary(self, post_text: str) -> str:
         """Generate summary using SFT model"""
-        prompt = (
-            f"### TASK: Write a TL;DR summary for this Reddit post:\n\n"
-            f"{post_text}\n\n"
-            f"TL;DR:"
-        )
+        prompt = f"### TASK: Write a TL;DR summary for this Reddit post:\n\n{post_text}\n\nTL;DR:"
 
         inputs = self.models["sft_tokenizer"](
             prompt, return_tensors="pt", max_length=1024, truncation=True
@@ -112,17 +102,13 @@ class SummaryGenerator:
             )
 
         summary = self.models["sft_tokenizer"].decode(
-            outputs[0][inputs.input_ids.shape[1]:], skip_special_tokens=True
+            outputs[0][inputs.input_ids.shape[1] :], skip_special_tokens=True
         )
         return summary.strip()
 
     def generate_ppo_summary(self, post_text: str) -> str:
         """Generate summary using PPO model"""
-        prompt = (
-            f"### TASK: Write a TL;DR summary for this Reddit post:\n\n"
-            f"{post_text}\n\n"
-            f"TL;DR:"
-        )
+        prompt = f"### TASK: Write a TL;DR summary for this Reddit post:\n\n{post_text}\n\nTL;DR:"
         inputs = self.models["ppo_tokenizer"](
             prompt, return_tensors="pt", max_length=1024, truncation=True
         ).to(self.models["device"])
@@ -137,7 +123,7 @@ class SummaryGenerator:
             )
 
         summary = self.models["ppo_tokenizer"].decode(
-            outputs[0][inputs.input_ids.shape[1]:], skip_special_tokens=True
+            outputs[0][inputs.input_ids.shape[1] :], skip_special_tokens=True
         )
         return summary.strip()
 
@@ -155,9 +141,7 @@ class SummaryGenerator:
 
         return score
 
-    def compare_summaries(
-            self, post_text: str, sft_summary: str, ppo_summary: str
-    ) -> dict:
+    def compare_summaries(self, post_text: str, sft_summary: str, ppo_summary: str) -> dict:
         """Compare two summaries using reward model"""
         sft_score = self.get_reward_score(post_text, sft_summary)
         ppo_score = self.get_reward_score(post_text, ppo_summary)
@@ -173,21 +157,32 @@ class SummaryGenerator:
 
 
 class PublicModelAPI:
-    def __init__(self):
-        self.openai_client = None
+    """Judge via OpenRouter using the modern OpenAI client."""
 
-    def setup_openai(self):
-        """Setup OpenAI client using environment variable"""
-        api_key = os.getenv("OPENAI_API_KEY")
+    DEFAULT_MODEL = "openai/gpt-6-luna"
+
+    def __init__(self, model: str | None = None):
+        self.client: OpenAI | None = None
+        self.model: str = model or os.getenv("OPENROUTER_MODEL", self.DEFAULT_MODEL)
+
+    def setup_openrouter(self):
+        """Setup OpenRouter client using environment variable."""
+        api_key = os.getenv("OPENROUTER_API_KEY")
         if not api_key:
-            raise ValueError("OPENAI_API_KEY environment variable not set")
-        openai.api_key = api_key
-        self.openai_client = openai
+            raise ValueError("OPENROUTER_API_KEY environment variable not set")
+        self.client = OpenAI(
+            base_url="https://openrouter.ai/api/v1",
+            api_key=api_key,
+        )
 
-    def compare_summaries(
-            self, post_text: str, sft_summary: str, ppo_summary: str
-    ) -> dict:
-        """Have ChatGPT compare the two summaries and pick the better one"""
+    # Backwards-compatible alias (old name).
+    def setup_openai(self):
+        return self.setup_openrouter()
+
+    def compare_summaries(self, post_text: str, sft_summary: str, ppo_summary: str) -> dict:
+        """Have the OpenRouter judge model compare the two summaries and pick the better one."""
+        if self.client is None:
+            raise RuntimeError("OpenRouter client not initialised — call setup_openrouter() first")
         try:
             prompt = f"""Given the following Reddit post, please evaluate which of the two summaries is better.
 
@@ -206,8 +201,8 @@ Please analyze both summaries and respond with
 
 Focus on accuracy, completeness, clarity, and how well each summary captures the key points of the original post."""
 
-            response = self.openai_client.chat.completions.create(
-                model="gpt-4",
+            response = self.client.chat.completions.create(
+                model=self.model,
                 messages=[
                     {
                         "role": "system",
@@ -244,30 +239,28 @@ Focus on accuracy, completeness, clarity, and how well each summary captures the
 
         except Exception as e:
             logging.exception(str(e))
-            st.error(f"Error with ChatGPT API: {str(e)}")
+            st.error(f"Error with OpenRouter API ({self.model}): {str(e)}")
             return {"winner": "Error", "explanation": "Error generating comparison"}
 
 
 def main():
     utils.setup_logging()
     st.title("🤖 Reddit Summary Model Comparison")
-    st.write(
-        "Compare SFT, PPO, and Reward Model performance on Reddit post summarization"
-    )
+    st.write("Compare SFT, PPO, and Reward Model performance on Reddit post summarization")
 
     # Initialize components
     model_manager = ModelManager()
     public_api = PublicModelAPI()
 
-    # Check for OpenAI API key
+    # Check for OpenRouter API key
     try:
-        public_api.setup_openai()
-        st.sidebar.success("✅ OpenAI API key loaded from environment")
+        public_api.setup_openrouter()
+        st.sidebar.success("✅ OpenRouter API key loaded from environment")
     except ValueError as e:
         logging.exception(str(e))
         st.sidebar.error(f"❌ {str(e)}")
         st.error(
-            "Please set the OPENAI_API_KEY environment variable to use ChatGPT comparison"
+            "Please set the OPENROUTER_API_KEY environment variable to use the judge-model comparison"
         )
 
     # Sidebar for configuration
@@ -351,9 +344,7 @@ Top comments:
 """,
     }
 
-    selected_example = st.selectbox(
-        "Choose an example:", ["None"] + list(example_posts.keys())
-    )
+    selected_example = st.selectbox("Choose an example:", ["None"] + list(example_posts.keys()))
 
     if selected_example != "None":
         if st.button("Load Example"):
@@ -365,8 +356,8 @@ Top comments:
         reddit_post_text = st.session_state.reddit_post_text
 
     if st.button("Analyze Post") and reddit_post_text:
-        if not os.getenv("OPENAI_API_KEY"):
-            st.error("Please set the OPENAI_API_KEY environment variable")
+        if not os.getenv("OPENROUTER_API_KEY"):
+            st.error("Please set the OPENROUTER_API_KEY environment variable")
             return
 
         if not st.session_state.get("models_loaded", False):
@@ -426,22 +417,22 @@ Top comments:
         with col5:
             st.metric("Winner", comparison["winner"])
 
-        # ChatGPT comparison
-        st.subheader("ChatGPT Evaluation")
-        with st.spinner("Getting ChatGPT's comparison..."):
-            chatgpt_comparison = public_api.compare_summaries(
+        # OpenRouter judge-model comparison
+        st.subheader("Judge Evaluation")
+        with st.spinner(f"Getting {public_api.model}'s comparison..."):
+            judge_comparison = public_api.compare_summaries(
                 formatted_post, sft_summary, ppo_summary
             )
 
-        st.write(f"**ChatGPT's Choice:** {chatgpt_comparison['winner']}")
+        st.write(f"**Judge's Choice ({public_api.model}):** {judge_comparison['winner']}")
         st.write("**Explanation:** ")
-        st.write(f"{chatgpt_comparison['explanation']}")
+        st.write(f"{judge_comparison['explanation']}")
 
         # Final comparison table
         st.subheader("Final Results")
         results_data = {
-            "Evaluator": ["Reward Model", "ChatGPT"],
-            "Winner": [comparison["winner"], chatgpt_comparison["winner"]],
+            "Evaluator": ["Reward Model", f"Judge ({public_api.model})"],
+            "Winner": [comparison["winner"], judge_comparison["winner"]],
             "Details": [
                 f"SFT: {comparison['sft_score']:.3f}, PPO: {comparison['ppo_score']:.3f}",
                 "See explanation above",
@@ -475,9 +466,10 @@ Top comments:
                     "winner": comparison["winner"],
                     "score_difference": comparison["score_difference"],
                 },
-                "chatgpt_evaluation": {
-                    "winner": chatgpt_comparison["winner"],
-                    "explanation": chatgpt_comparison["explanation"],
+                "judge_evaluation": {
+                    "model": public_api.model,
+                    "winner": judge_comparison["winner"],
+                    "explanation": judge_comparison["explanation"],
                 },
             }
 
@@ -491,7 +483,7 @@ Top comments:
     st.sidebar.subheader("Instructions")
     st.sidebar.write(
         """
-    1. Set OPENAI_API_KEY environment variable
+    1. Set OPENROUTER_API_KEY environment variable (and optionally OPENROUTER_MODEL)
     2. Load your models using the button above
     3. Paste Reddit post content in the text area
     4. Click 'Analyze Post' to compare summaries
@@ -503,7 +495,7 @@ Top comments:
     st.sidebar.write(
         """
     - Include the post title, body text, and top comments for best results
-    - Both reward model and ChatGPT will evaluate the summaries
+    - Both reward model and the OpenRouter judge will evaluate the summaries
     - Results are saved as JSON files with timestamps
     - Try the example posts to test the system
     """
