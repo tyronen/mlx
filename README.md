@@ -4,17 +4,34 @@ Portfolio of projects written during the MLX Institute course
 
 ## Build environment
 
-This was built running on a Mac (Silicon) as the dev machine and a RunPod Ubuntu instance with GPU.
+This was built running on a Mac (Silicon) for code editing and most inference and a RunPod Ubuntu instance with GPU for training (and one bit of inference).
 
-Because RunPods are rented for only a few hours at a time, every time you start a new instance, run `./setup_dev.sh`. This assumes you have only one RunPod instance, it queries for that and creates an entry in your `~/.ssh/config` pointing to it. You are also assumed to have a Network Volume on it mounted at `/workspace/`.
+### Laptop
 
-We do not set up a Git repo directly on the pod; merely use `rsync` to copy code and data between dev machine and pod.
+To set up your laptop for development, run
+
+```
+brew install redis
+uv sync --group api --group training --group api
+```
+
+### GPU
+
+Because RunPods are rented for only a few hours at a time, every time you start a new instance, run `./setup_dev.sh`. This assumes you have only one RunPod instance, it queries for that and creates an entry in your `~/.ssh/config` pointing to it. You are also assumed to have a Network Volume on it mounted at `/workspace/`. Once the script is finished, `ssh mlx` will let you enter it without having to memorise RunPod details.
+
+We do not set up a Git repo directly on the pod; merely use `./copyfiles.sh` from the laptop to copy code and data to the pod. Use `rsync` directly to copy data back _from_ the pod.
+
+Never run bare `uv sync`  for env setup on the pod — the template's torch/numpy vary per pod and must stay on system versions. Use `./scripts/pod_sync.sh`.
 
 We use RunPod's ramdisk (in `/dev/shm/`) as the cache for HuggingFace and other downloads to save time. Back this up to permanent storage before terminating your pod to the day:
 
 ```
 rsync -vrt /dev/shm /workspace/ramdiskbackup/
 ```
+
+## Inference apps
+
+`./ui_dev.sh` starts the inference server (except for Week 5, see below).
 
 ## Week 0 - CNN over MNist data
 
@@ -23,7 +40,6 @@ Week 0's project (written before the course started) was to use CNN to do single
 You can train the model with:
 
 ```
-uv sync --group training
 uv run python -m training.train_mnist_cnn --model_path data/mnist_cnn.pth
 ```
 
@@ -44,43 +60,6 @@ These scripts produce two final input files: `train.pt` and `val.pt`. Upload the
 ### On the GPU
 
 Run `uv run python -m training.hn_predict.train_hurdle_model` to actually train the model. The best output will be in `data/best_quantile_epoch_n.pth` choose the highest value of `n` from the most recent run. Download this to your deployment machine for inference.
-
-### Inference
-
-Training and inference both run on the RunPod pod; the Mac is for editing + fast local checks.
-
-One-time pod setup (new pod → ssh config, apt deps incl. redis, first code sync):
-
-```
-./setup_dev.sh
-```
-
-1. Install Redis 8 natively (no Docker — RunPod pods are already containers, so DinD won't work).
-   KNN search uses Redis 8's built-in VectorSets: no modules, no redis-stack bundle.
-   - Mac: `brew install redis`
-   - Pod: `./scripts/install_redis_ubuntu.sh` (also runs in `init_pod.sh`)
-2. Debug locally.
-
-```
-export ENV=./.env.dev
-./ui_dev.sh
-```
-
-3. Stage the prod path locally (native, no Docker):
-
-```
-./scripts/start_redis.sh
-PORT=8000 ./ui/prod_runner.sh
-```
-
-4. Launch the UI on the pod (code sync + venv without torch + redis + tmux):
-
-```
-./copyfiles.sh
-ssh mlx 'cd /workspace/mlx && ./ui_prod.sh'
-```
-
-Pod rule: never run bare `uv sync` / `uv run` for env setup on the pod — the template's torch/numpy vary per pod and must stay on system versions. Use `./scripts/pod_sync.sh` (enforced in pod shells via `UV_NO_SYNC=1`).
 
 ## Week 2 - MS Marco Search
 
@@ -134,7 +113,7 @@ uv run python -m training.urban_sounds.audio_data
 uv run python -m training.urban_sounds.train_model
 ```
 
-This was demonstration exercise which merely attempted to train the model, not use it.
+This was a demonstration exercise which merely attempted to train the model, not use it.
 
 ## Week 5b - Audio transcode
 

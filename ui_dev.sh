@@ -1,10 +1,10 @@
 #!/bin/zsh
 
-source .env.dev
+export PORT=${PORT:-8000}
 export PYTHONPATH=$PWD:$PYTHONPATH
 export REDIS_PORT="${REDIS_PORT:-6379}"
 
-echo "🚀 Starting native redis-stack-server (no Docker)..."
+echo "🚀 Starting native redis-stack-server..."
 ./scripts/start_redis.sh || exit 1
 
 # Cleanup on exit: shut down the local dev instance (keeps dump on disk).

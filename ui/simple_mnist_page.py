@@ -1,6 +1,5 @@
 import base64
 import io
-import os
 import random
 import string
 
@@ -19,7 +18,7 @@ INTRO = """
 This is a demonstration app showing simple handwriting recognition.
 
 The model is trained on MNIST (PyTorch). Draw a digit (0–9) and press **Predict**.
-You can then enter the true label and press **Submit** to record it server-side.
+You can then enter the true label and press **Submit** to record it.
 """
 MODEL = None
 

@@ -34,13 +34,13 @@ image_caption_page = st.Page(
     "image_caption_page.py", title="Image captioner", icon=":material/image:"
 )
 whisper_transcode_page = st.Page(
-    "whisper_transcode_page.py",
-    title="Transcribe live audio demo",
+    "http://localhost:5173",
+    title="Transcribe live audio",
     icon=":material/speech_to_text:",
 )
 reddit_summariser_page = st.Page(
     "reddit_summariser_page.py",
-    title="Reddit summariser demo",
+    title="Reddit summariser",
     icon=":material/summarize:",
 )
 
