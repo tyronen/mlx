@@ -23,7 +23,7 @@ if [ ! -f .venv/pyvenv.cfg ] || ! grep -q "system-site-packages *= *true" .venv/
 fi
 
 echo "📦 Syncing pod env..."
-uv sync --frozen --group ui --group api --group training \
+uv sync --frozen --group api --group training \
   --no-install-package torch \
   --no-install-package torchvision \
   --no-install-package torchaudio \

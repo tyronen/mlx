@@ -1,30 +1,23 @@
-import time
-import logging
-from contextlib import asynccontextmanager
-import torch
-from transformers import (
-    pipeline,
-    Pipeline,
-    WhisperForConditionalGeneration,
-    WhisperProcessor,
-    WhisperTimeStampLogitsProcessor,
-)
-from transformers.utils.import_utils import is_flash_attn_2_available
-import uvicorn
-
-from typing import Optional, Dict, Any, List, Tuple
-
-import os
-from pathlib import Path
-import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
-
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
+import gc
 import json
+import logging
+import os
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
 import numpy as np
+import torch
+import uvicorn
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.websockets import WebSocket, WebSocketDisconnect
+from transformers import (Pipeline, WhisperForConditionalGeneration,
+                          WhisperProcessor, WhisperTimeStampLogitsProcessor,
+                          pipeline)
+from transformers.utils.import_utils import is_flash_attn_2_available
+
 from common import utils
 
 
@@ -93,6 +86,14 @@ async def model(model_name: str = Form(...)):
     global MODEL_NAME, asr_pipe
     try:
         MODEL_NAME = model_name
+        # Drop the old pipeline first so its weights can be freed before the
+        # new model is loaded (otherwise both sit in RAM transiently).
+        asr_pipe = None
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        if hasattr(torch, "mps") and torch.backends.mps.is_available():
+            torch.mps.empty_cache()
         model = WhisperForConditionalGeneration.from_pretrained(MODEL_NAME)
         _load_pipeline(model)
         return {"success": True, "model": MODEL_NAME}
@@ -123,10 +124,8 @@ def _load_pipeline(model) -> None:
     )
 
     config = model.config
-    # Set alignment_heads for specific models
-    if "openai/whisper-tiny" in MODEL_NAME:
-        config.alignment_heads = [[2, 2], [3, 0], [3, 2], [3, 3], [3, 4], [3, 5]]
-    elif "openai/whisper-tiny.en" in MODEL_NAME:
+    # Set alignment_heads for specific models (check `.en` variants first:
+    if "openai/whisper-tiny.en" in MODEL_NAME:
         config.alignment_heads = [
             [1, 0],
             [2, 0],
@@ -137,6 +136,10 @@ def _load_pipeline(model) -> None:
             [3, 3],
             [3, 4],
         ]
+    elif "openai/whisper-tiny" in MODEL_NAME:
+        config.alignment_heads = [[2, 2], [3, 0], [3, 2], [3, 3], [3, 4], [3, 5]]
+    elif "openai/whisper-base.en" in MODEL_NAME:
+        config.alignment_heads = [[3, 3], [4, 7], [5, 1], [5, 5], [5, 7]]
     elif "openai/whisper-base" in MODEL_NAME:
         config.alignment_heads = [
             [3, 1],
@@ -147,17 +150,6 @@ def _load_pipeline(model) -> None:
             [5, 2],
             [5, 4],
             [5, 6],
-        ]
-    elif "openai/whisper-base.en" in MODEL_NAME:
-        config.alignment_heads = [[3, 3], [4, 7], [5, 1], [5, 5], [5, 7]]
-    elif "openai/whisper-medium" in MODEL_NAME:
-        config.alignment_heads = [
-            [13, 15],
-            [15, 4],
-            [15, 15],
-            [16, 1],
-            [20, 0],
-            [23, 4],
         ]
     elif "openai/whisper-medium.en" in MODEL_NAME:
         # alignment heads for medium.en
@@ -180,6 +172,15 @@ def _load_pipeline(model) -> None:
             [20, 9],
             [20, 14],
             [21, 12],
+        ]
+    elif "openai/whisper-medium" in MODEL_NAME:
+        config.alignment_heads = [
+            [13, 15],
+            [15, 4],
+            [15, 15],
+            [16, 1],
+            [20, 0],
+            [23, 4],
         ]
     elif "openai/whisper-large-v3" in MODEL_NAME:
         config.alignment_heads = [
@@ -209,6 +210,19 @@ def _load_pipeline(model) -> None:
         _detect_timestamp_from_logprob=True,  # you can omit or set False if you like
     )
 
+    is_multilingual = not MODEL_NAME.endswith(".en")
+    # English-only checkpoints reject `task`/`language` in generate() with:
+    # "Cannot specify `task` or `language` for an English-only model."
+    # So only pass `task` for multilingual models.
+    if hasattr(model.generation_config, "is_multilingual"):
+        model.generation_config.is_multilingual = is_multilingual
+    generate_kwargs: Dict[str, Any] = {
+        "logits_processor": [ts_processor],
+        "num_beams": 4,
+        "no_repeat_ngram_size": 3,
+    }
+    if is_multilingual:
+        generate_kwargs["task"] = "transcribe"
     asr_pipe = pipeline(
         task="automatic-speech-recognition",
         model=model,
@@ -219,13 +233,9 @@ def _load_pipeline(model) -> None:
         model_kwargs=attn_impl,
         chunk_length_s=ROLLING_WINDOW_SEC,
         stride_length_s=STRIDE_INTERVAL_SEC,
+        is_multilingual=is_multilingual,
         return_timestamps="word",
-        generate_kwargs={
-            "task": "transcribe",
-            "logits_processor": [ts_processor],
-            "num_beams": 4,
-            "no_repeat_ngram_size": 3,
-        },
+        generate_kwargs=generate_kwargs,
         ignore_warning=True,
     )
 
@@ -422,19 +432,24 @@ async def train(audio: UploadFile = File(...), transcript: str = Form(...)):
         name: p.requires_grad for name, p in model.named_parameters()
     }
 
-    processor = asr_pipe.processor
-
-    # Encode audio and target
-    try:
-        # Try the newer processor interface first
-        input_features = processor(  # type: ignore
-            audio_np, sampling_rate=SAMPLE_RATE, return_tensors="pt"
-        ).input_features.to(model.device)
-    except AttributeError:
-        # Fallback to older processor interface
-        input_features = processor.feature_extractor(  # type: ignore
-            audio_np, sampling_rate=SAMPLE_RATE, return_tensors="pt"
-        ).input_features.to(model.device)
+    # Encode audio and target. This pipeline was built from a separate
+    # feature_extractor + tokenizer (no unified `processor` was passed), so
+    # `asr_pipe.processor` is None — use the components directly.
+    processor = getattr(asr_pipe, "processor", None)
+    feature_extractor = getattr(asr_pipe, "feature_extractor", None) or getattr(
+        processor, "feature_extractor", None
+    )
+    tokenizer = getattr(asr_pipe, "tokenizer", None) or getattr(
+        processor, "tokenizer", None
+    )
+    if feature_extractor is None or tokenizer is None:
+        raise HTTPException(
+            status_code=500,
+            detail="ASR pipeline has no feature extractor/tokenizer.",
+        )
+    input_features = feature_extractor(
+        audio_np, sampling_rate=SAMPLE_RATE, return_tensors="pt"
+    ).input_features.to(model.device)
 
     # Convert dtype if model expects float16 (half precision)
     if model.dtype == torch.float16:
@@ -444,18 +459,9 @@ async def train(audio: UploadFile = File(...), transcript: str = Form(...)):
     else:
         input_features = input_features.float()
 
-    try:
-        # Try the newer processor interface first
-        labels = (
-            processor(transcript, return_tensors="pt").input_ids.to(model.device).long()  # type: ignore
-        )
-    except AttributeError:
-        # Fallback to older processor interface
-        labels = (
-            processor.tokenizer(transcript, return_tensors="pt")  # type: ignore
-            .input_ids.to(model.device)
-            .long()
-        )
+    labels = (
+        tokenizer(transcript, return_tensors="pt").input_ids.to(model.device).long()
+    )
 
     # Standard training loop for a single step
     model.train()
