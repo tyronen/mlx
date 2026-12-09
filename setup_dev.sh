@@ -48,9 +48,14 @@ ssh-keyscan -p $PORT $IP_ADDR >> ~/.ssh/known_hosts
 scp init_pod.sh "$REMOTE:init_pod.sh"
 scp .env "$REMOTE:.env"
 scp .tmux.conf "$REMOTE:.tmux.conf"
+scp -r scripts "$REMOTE:scripts"
 
 # Execute ssh.sh on the remote server
 echo "Executing setup script on remote server..."
 ssh "$REMOTE" "chmod +x init_pod.sh && ./init_pod.sh"
 
 ./copyfiles.sh
+
+# Build the pod Python env (system torch/numpy untouched — see scripts/pod_sync.sh)
+echo "Building pod Python env..."
+ssh "$REMOTE" "cd /workspace/mlx && ./scripts/pod_sync.sh"

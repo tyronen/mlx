@@ -5,7 +5,31 @@ set -e
 echo "🚀 Initializing RunPod environment..."
 
 apt-get update
-apt-get install -y vim rsync nvtop htop tmux curl ca-certificates git-lfs lsof nano less cargo rustc swig ninja-build build-essential pciutils wget
+apt-get install -y vim rsync nvtop htop tmux curl ca-certificates git-lfs lsof nano less cargo rustc swig ninja-build build-essential pciutils wget lsb-release gnupg
+
+# Native Redis 8 (no Docker/DinD: pods are already containers).
+# Idempotent — skips if already installed.
+"$(dirname "$0")/scripts/install_redis_ubuntu.sh"
+
+# Pod policy: never let uv touch the template's torch/numpy (varies per pod).
+# Plain `uv run` auto-syncs and would install locked torch over the system
+# build, and `uv run` has no --no-install-package flag. So: block auto-sync
+# and route sync/run through guardrails. Explicit ./scripts/pod_sync.sh
+# still works (explicit `uv sync` is unaffected by UV_NO_SYNC).
+if ! grep -q "pod-uv-guard" ~/.bashrc 2>/dev/null; then
+  cat >> ~/.bashrc << 'EOF'
+
+# pod-uv-guard: keep template torch/numpy intact (see scripts/pod_sync.sh).
+export UV_NO_SYNC=1
+uv() {
+  case "${1:-}" in
+    sync) shift; command uv sync --no-install-package torch --no-install-package torchvision --no-install-package torchaudio --no-install-package numpy "$@" ;;
+    run) shift; command uv run --no-sync "$@" ;;
+    *) command uv "$@" ;;
+  esac
+}
+EOF
+fi
 
 rsync -vrt /workspace/ramdiskbackup/ /dev/shm/ || true
 
@@ -103,6 +127,8 @@ EOF
         fi
     fi
 fi
+
+wandb login $WANDB_KEY
 
 echo ""
 echo "========================================="

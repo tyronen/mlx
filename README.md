@@ -47,18 +47,18 @@ Run `uv run python -m training.hn_predict.train_hurdle_model` to actually train 
 
 ### Inference
 
-A simple server environment like AWS Lightsail will do the job.
+Training and inference both run on the RunPod pod; the Mac is for editing + fast local checks.
 
-One-time server setup (run manually once on the server):
+One-time pod setup (new pod → ssh config, apt deps incl. redis, first code sync):
 
 ```
-git clone <repo> ~/mlx
-curl -LsSf astral.sh/uv/install.sh | sh
-mkdir -p ~/.config/systemd/user && cp ~/mlx/ui/mlx-ui.service ~/.config/systemd/user/
-systemctl --user enable --now mlx-ui && loginctl enable-linger $USER
+./setup_dev.sh
 ```
 
-1. Install Docker Engine on your server (redis-stack only; all Python runs natively under uv). Docker should be runnable by someone other than root. Follow the instructions on the Docker website.
+1. Install Redis 8 natively (no Docker — RunPod pods are already containers, so DinD won't work).
+   KNN search uses Redis 8's built-in VectorSets: no modules, no redis-stack bundle.
+   - Mac: `brew install redis`
+   - Pod: `./scripts/install_redis_ubuntu.sh` (also runs in `init_pod.sh`)
 2. Debug locally.
 
 ```
@@ -66,18 +66,21 @@ export ENV=./.env.dev
 ./ui_dev.sh
 ```
 
-3. Stage the prod path locally (native, no image build):
+3. Stage the prod path locally (native, no Docker):
 
 ```
-docker compose up -d redis
+./scripts/start_redis.sh
 PORT=8000 ./ui/prod_runner.sh
 ```
 
-4. Deploy to your server:
+4. Launch the UI on the pod (code sync + venv without torch + redis + tmux):
 
 ```
-./deploy.sh
+./copyfiles.sh
+ssh mlx 'cd /workspace/mlx && ./ui_prod.sh'
 ```
+
+Pod rule: never run bare `uv sync` / `uv run` for env setup on the pod — the template's torch/numpy vary per pod and must stay on system versions. Use `./scripts/pod_sync.sh` (enforced in pod shells via `UV_NO_SYNC=1`).
 
 ## Week 2 - MS Marco Search
 
@@ -89,10 +92,10 @@ PORT=8000 ./ui/prod_runner.sh
 6. Upload `data/ms_marco_data.pt` back to GPU.
 7. On GPU run `uv run python -m training.msmarco_search.train_models`
 8. Download `data/twin_towers.pth` from GPU.
-9. On the UX machine run `./ui_dev.sh`
+9. On the UX machine run `./ui_dev.sh` (starts native redis + Streamlit)
 10. While Redis and the webserver are running, run `uv run python -m training.store_documents`. This builds the index.
-11. Stage the prod path natively with `docker compose up -d redis` + `PORT=8000 ./ui/prod_runner.sh`
-12. If it works, ship it with `./deploy.sh`
+11. Stage the prod path natively with `./scripts/start_redis.sh` + `PORT=8000 ./ui/prod_runner.sh`
+12. If it works, sync to the pod and launch there: `./copyfiles.sh` then `ssh mlx 'cd /workspace/mlx && ./ui_prod.sh'`
 
 ## Week 3 - 4-way image recogniser
 

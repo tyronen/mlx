@@ -15,12 +15,6 @@ from torchvision import transforms
 from common import utils
 from models import CNN
 
-# ----- Config: set these in your env on the Lightsail box -----
-# export RUNPOD_ENDPOINT="https://api.runpod.ai/v2/<your-endpoint>/runsync"
-# export RUNPOD_API_KEY="rp_xxx..."
-RUNPOD_ENDPOINT = os.environ.get("RUNPOD_ENDPOINT", "").strip()
-RUNPOD_API_KEY = os.environ.get("RUNPOD_API_KEY", "").strip()
-
 INTRO = """
 This is a demonstration app showing simple handwriting recognition.
 

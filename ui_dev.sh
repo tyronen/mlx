@@ -2,21 +2,13 @@
 
 source .env.dev
 export PYTHONPATH=$PWD:$PYTHONPATH
+export REDIS_PORT="${REDIS_PORT:-6379}"
 
-# Function to run docker compose with env file
-docker_compose() {
-    docker compose --env-file .env.dev "$@"
-}
+echo "🚀 Starting native redis-stack-server (no Docker)..."
+./scripts/start_redis.sh || exit 1
 
-echo "🚀 Starting Redis with Docker Compose..."
-docker_compose up -d redis || exit 1
-
-# Wait for Redis to be ready (via the container's own redis-cli,
-# so no host redis install is needed)
-echo "⏳ Waiting for Redis to be ready..."
-until docker_compose exec -T redis redis-cli ping > /dev/null 2>&1; do
-    sleep 1
-done
+# Cleanup on exit: shut down the local dev instance (keeps dump on disk).
+trap 'redis-cli -p $REDIS_PORT shutdown nosave 2>/dev/null || true' EXIT
 
 echo "✅ Redis is ready, starting Streamlit..."
 
@@ -26,6 +18,5 @@ echo "✅ Redis is ready, starting Streamlit..."
 # packages with native builds (webrtc-*) that don't compile on macOS.
 uv run --group ui streamlit run ui/webserver.py --server.port=$PORT --server.address=0.0.0.0 --server.fileWatcherType=poll  --server.folderWatchBlacklist="torch"
 
-# Cleanup on exit
-echo "🛑 Shutting down Redis..."
-docker_compose down
+# Streamlit exits on Ctrl-C; the EXIT trap above shuts Redis down.
+echo "🛑 Streamlit exited (Redis shutdown via trap)."

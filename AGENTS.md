@@ -2,10 +2,11 @@
 
 ## Commands
 
-- **Install deps**: `pip install -r training/requirements.txt -c training/constraints.txt`
-- **Run training**: `python -m training.<module>.train_models` (runs on RunPod GPU, not locally)
+- **Install deps (Mac)**: `uv sync --group ui --group api --group training`
+- **Install deps (pod)**: `./scripts/pod_sync.sh` — never bare `uv sync`/`uv run` there; pod torch/numpy are template-matched and must stay on system versions (venv uses `--system-site-packages`, sync skips the torch stack, interactive shells enforce `UV_NO_SYNC=1`)
+- **Run training**: `uv run python -m training.<module>.train_models` (runs on RunPod GPU, not locally)
 - **Type check**: `pyright` (basic mode via pyrightconfig.json)
-- **Run single test**: `python week2/test_full_search.py` (standalone scripts, no pytest)
+- **Run single test**: `uv run python week2/test_full_search.py` (standalone scripts, no pytest)
 
 ## Architecture
 
@@ -19,7 +20,7 @@
 
 - Python 3.x with PyTorch, type hints optional (basic pyright)
 - Imports: stdlib → torch → third-party → local (`from common import arguments, utils`)
-- Run modules with `python -m training.module.script` pattern
+- Run modules with `uv run python -m training.module.script` pattern
 - Use `common.arguments.get_parser()` for CLI args; `common.utils` for device selection
 - Models in `models/`, training logic in `training/<project>/`
 - Use wandb for experiment tracking with hyperparameters dict

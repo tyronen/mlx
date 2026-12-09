@@ -19,7 +19,6 @@ sources=(
     data/*.json
     data/hn_predict
     data/msmarco_search
-    data/*.rdb
 )
 
 rsync -vrt --relative --exclude='__pycache__' --exclude='.DS_Store' \

@@ -5,8 +5,6 @@ import time
 
 import redis
 import numpy as np
-from redis.commands.search.field import TextField, VectorField
-from redis.commands.search.index_definition import IndexDefinition, IndexType
 
 from datasets import load_dataset
 from tqdm import tqdm
@@ -15,6 +13,11 @@ import torch.nn.functional as F
 
 from common import utils
 from models import msmarco_search, msmarco_tokenizer
+
+# VectorSet key holding one element per document. Element name == the hash key
+# (doc:{id}) written by store_embeddings_in_redis, so VSIM hits join straight
+# to their display text. Same key must be used by ui/msmarco_search/main.py.
+VECTOR_KEY = "doc_vectors"
 
 
 def load_document_corpus():
@@ -168,28 +171,28 @@ def store_query_mappings_in_redis(
     logging.info(f"Stored mappings for {len(query_to_positive_docs)} queries")
 
 
-def create_redis_index(redis_client, dim):
-    try:
-        redis_client.ft("doc_index").dropindex(delete_documents=False)
-    except Exception:
-        pass
+def store_vectors_in_redis(doc_metadata, embeddings, redis_client, batch_size=1000):
+    """Index document embeddings in a Redis 8 VectorSet (VADD) for KNN search.
 
-    logging.info("Creating Redis index...")
-    redis_client.ft("doc_index").create_index(
-        fields=[
-            TextField("text"),
-            VectorField(
-                "embedding",
-                "FLAT",
-                {
-                    "TYPE": "FLOAT32",
-                    "DIM": dim,
-                    "DISTANCE_METRIC": "COSINE",
-                },
-            ),
-        ],
-        definition=IndexDefinition(prefix=["doc:"], index_type=IndexType.HASH),
-    )
+    Element name == the doc:{id} hash key, FP32 bytes are exact (no text
+    round-trip). Replaces the old RediSearch FT.CREATE index.
+    """
+    logging.info("Indexing document embeddings in VectorSet...")
+    pipeline = redis_client.pipeline(transaction=False)
+    pending = 0
+    for doc_meta, embedding in tqdm(
+        zip(doc_metadata, embeddings), desc="Indexing in Redis", total=len(doc_metadata)
+    ):
+        emb = np.ascontiguousarray(embedding, dtype=np.float32)
+        pipeline.execute_command("VADD", VECTOR_KEY, "FP32", emb.tobytes(), f"doc:{doc_meta['id']}")
+        pending += 1
+        if pending >= batch_size:
+            pipeline.execute()
+            pending = 0
+    if pending:
+        pipeline.execute()
+
+    logging.info(f"Indexed {len(doc_metadata)} document embeddings in '{VECTOR_KEY}'")
 
 
 def create_redis_dump(redis_client):
@@ -232,7 +235,7 @@ def main():
     logging.info("Storing in Redis...")
     store_embeddings_in_redis(doc_metadata, embeddings, redis_client)
 
-    create_redis_index(redis_client, embeddings.shape[1])
+    store_vectors_in_redis(doc_metadata, embeddings, redis_client)
 
     # Store metadata
     redis_client.set("embedding_dim", embeddings.shape[1])

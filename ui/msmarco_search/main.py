@@ -2,17 +2,18 @@
 import logging
 import os
 import random
-import struct
 from typing import Any
 
 import numpy as np
 import redis
 import torch
-from redis.commands.search.query import Query
 
 from common import utils
 from models import msmarco_search
 from models.msmarco_tokenizer import Word2VecTokenizer
+
+# VectorSet key written by training/msmarco_search/store_documents.py.
+VECTOR_KEY = "doc_vectors"
 
 # Write the model version here or find some way to derive it from the model
 # eg. from the model files name
@@ -107,32 +108,28 @@ def do_search(query, query_tower, redis_client, tokenizer, device, top_k=5):
         query_embedding = (
             query_tower(tokenized_query).cpu().numpy().astype(np.float32).flatten()
         )
+        query_embedding = np.ascontiguousarray(query_embedding)
 
-        # Convert to bytes for Redis
-        query_embedding_bytes = struct.pack(
-            f"<{len(query_embedding)}f", *query_embedding
-        )
-
-    redis_query = f"*=>[KNN {top_k} @embedding $vec_param AS vector_score]"
-    query_obj = (
-        Query(redis_query)
-        .return_fields("text", "vector_score")
-        .sort_by("vector_score")
-        .paging(0, top_k)
-        .dialect(2)
+    # Redis 8 VectorSet KNN. WITHSCORES returns cosine similarity rescaled to
+    # (1+cos)/2, so map back to the cosine scale the UI thresholds expect.
+    res = redis_client.execute_command(
+        "VSIM", VECTOR_KEY, "FP32", query_embedding.tobytes(), "COUNT", top_k, "WITHSCORES"
     )
+    pairs = list(zip(res[::2], res[1::2]))
+    if not pairs:
+        return []
 
-    results = redis_client.ft("doc_index").search(
-        query_obj, query_params={"vec_param": query_embedding_bytes}
-    )
+    # Element names are the doc:{id} hash keys — join straight to their text.
+    pipe = redis_client.pipeline()
+    for doc_id, _ in pairs:
+        pipe.hget(doc_id, "text")
+    texts = pipe.execute()
 
-    # Return results with proper similarity scores
     search_results = []
-    for doc in results.docs:
-        doc_id = doc.id
-        distance = float(doc.vector_score)
-        similarity = 1.0 - distance  # Convert distance to similarity
-        text = doc.text
+    for (doc_id, score), text in zip(pairs, texts):
+        doc_id = doc_id.decode("utf-8") if isinstance(doc_id, bytes) else doc_id
+        similarity = 2.0 * float(score) - 1.0
+        text = text.decode("utf-8") if isinstance(text, bytes) else text
         search_results.append((doc_id, similarity, text))
 
     return search_results
