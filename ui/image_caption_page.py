@@ -1,18 +1,19 @@
 import io
-import pandas as pd
+import json
+import logging
 import random
 import re
-import json
 from pathlib import Path
 
+import pandas as pd
 import requests
 import streamlit as st
 import torch
 from PIL import Image
-import logging
 from transformers import AutoModelForCausalLM, AutoTokenizer
-from models import image_caption, image_caption_utils
+
 from common import utils
+from models import image_caption, image_caption_utils
 
 # Suppress warnings
 utils.setup_logging()
@@ -87,7 +88,7 @@ def refine_caption_grammar(tokenizer, model, draft_caption):
     # Decode only the new tokens
     generated_ids = [
         output_ids[len(input_ids) :]
-        for input_ids, output_ids in zip(inputs.input_ids, generated_ids)
+        for input_ids, output_ids in zip(inputs.input_ids, generated_ids, strict=False)
     ]
     response = tokenizer.batch_decode(generated_ids, skip_special_tokens=True)[0]
     return response.strip()
@@ -98,7 +99,7 @@ def load_models():
     """Load the trained model"""
     encoder = image_caption.ImageEncoder(max_vision_tokens=257)
     coco_model = load_model()
-    st.success(f"Loaded model successfully!")
+    st.success("Loaded model successfully!")
     return encoder, coco_model
 
 
@@ -248,7 +249,7 @@ def _beam_search_decode(
 
             log_probs = torch.log_softmax(logits[0], dim=-1)
             topk_log_probs, topk_indices = torch.topk(log_probs, k=beam_width, dim=-1)
-            for log_prob, idx in zip(topk_log_probs.tolist(), topk_indices.tolist()):
+            for log_prob, idx in zip(topk_log_probs.tolist(), topk_indices.tolist(), strict=False):
                 new_tokens = tokens + [idx]
                 new_score = score + float(log_prob)
                 all_candidates.append((new_tokens, new_score, idx == eos))
@@ -563,7 +564,7 @@ def main():
                 st.session_state.ref_captions = ref_captions
 
         if st.session_state.coco_caption:
-            st.markdown(f"**Generated caption**")
+            st.markdown("**Generated caption**")
             st.text(st.session_state.coco_caption)
         if st.session_state.ref_captions:
             st.dataframe(

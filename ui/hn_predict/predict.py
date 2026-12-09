@@ -3,6 +3,7 @@ import os
 from pydantic import BaseModel
 
 from common import utils
+
 from .model_handler import get_predictor
 
 MODEL_TYPE = os.getenv("MODEL_TYPE", "double")

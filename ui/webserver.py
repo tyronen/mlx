@@ -1,8 +1,8 @@
 import sys
 import types
 
-import torch
 import streamlit as st
+import torch
 
 # Streamlit's module watcher walks __path__ and torch.classes raises a RuntimeError.
 # Provide a harmless dummy module so the watcher doesn't trip over torch.classes.

@@ -1,17 +1,17 @@
 # type: ignore[assignment,attr-defined,index]
-import json
 import logging
-import struct
 import os
+import random
+import struct
+from typing import Any
+
 import numpy as np
 import redis
 import torch
-from models import msmarco_search
-from common import utils
 from redis.commands.search.query import Query
-import random
-from typing import List, Dict, Any
 
+from common import utils
+from models import msmarco_search
 from models.msmarco_tokenizer import Word2VecTokenizer
 
 # Write the model version here or find some way to derive it from the model
@@ -87,7 +87,7 @@ def search(query):
         },
     }
 
-    message = {
+    {
         "Latency": int(latency),
         "Version": model_version,
         "Input": query,
@@ -138,12 +138,12 @@ def do_search(query, query_tower, redis_client, tokenizer, device, top_k=5):
     return search_results
 
 
-def get_ground_truth_docs(query: str) -> List[Dict[str, Any]]:
+def get_ground_truth_docs(query: str) -> list[dict[str, Any]]:
     """Get ground truth positive documents for a query"""
     global redis_client
     try:
         positive_doc_ids = redis_client.smembers(f"query_positive:{query}")
-        positive_docs: List[Dict[str, Any]] = []
+        positive_docs: list[dict[str, Any]] = []
 
         for doc_id in positive_doc_ids:
             doc_id_str = (
@@ -173,8 +173,8 @@ def get_ground_truth_docs(query: str) -> List[Dict[str, Any]]:
 
 
 def calculate_ground_truth_similarity(
-    query: str, ground_truth_docs: List[Dict[str, Any]]
-) -> List[Dict[str, Any]]:
+    query: str, ground_truth_docs: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
     global query_tower, tokenizer, device
     """Calculate actual similarity between query and ground truth docs"""
     if not ground_truth_docs:
@@ -187,7 +187,7 @@ def calculate_ground_truth_similarity(
         query_embedding = query_tower(tokenized_query).cpu().numpy().flatten()
 
         # Calculate similarities to ground truth docs
-        results: List[Dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
         for gt_doc in ground_truth_docs:
             doc_id = gt_doc["doc_id"]
             # Get document embedding from Redis
@@ -209,7 +209,7 @@ def calculate_ground_truth_similarity(
         return results
 
 
-def get_random_query() -> Dict[str, Any]:
+def get_random_query() -> dict[str, Any]:
     """Get a random query that has ground truth data"""
     all_queries = redis_client.smembers("all_queries")
     if not all_queries:

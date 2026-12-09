@@ -3,8 +3,8 @@ import datetime
 import streamlit as st
 
 # Import the new helper functions
-from ui.hn_predict.hn_api import get_item, fetch_random_recent_story
-from ui.hn_predict.predict import predict_direct, HNPostData
+from ui.hn_predict.hn_api import fetch_random_recent_story, get_item
+from ui.hn_predict.predict import HNPostData, predict_direct
 
 # --- Initialize Session State ---
 if "id" not in st.session_state:
@@ -155,8 +155,8 @@ try:
                 "97% of similar posts score at or below this value",
             ]
 
-            for q, (label, explanation, value) in enumerate(
-                zip(quantile_labels, quantile_explanations, prediction["quantiles"])
+            for _, (label, explanation, value) in enumerate(
+                zip(quantile_labels, quantile_explanations, prediction["quantiles"], strict=False)
             ):
                 st.metric(label, format(value, ".1f"), help=explanation)
 

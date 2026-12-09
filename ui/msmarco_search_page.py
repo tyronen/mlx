@@ -1,7 +1,8 @@
-import streamlit as st
 import random
-from datasets import load_dataset, Dataset
-from typing import Dict, List, Tuple, Any
+from typing import Any
+
+import streamlit as st
+from datasets import Dataset, load_dataset
 
 from ui.msmarco_search.main import search
 
@@ -27,7 +28,7 @@ def format_similarity_score(score: float) -> str:
 
 
 def display_document(
-    doc_info: Tuple[str, float, str], title: str, is_positive: bool = False
+    doc_info: tuple[str, float, str], title: str, is_positive: bool = False
 ) -> None:
     """Display a document in a nice format"""
     doc_id, similarity, text = doc_info
@@ -123,7 +124,7 @@ def main() -> None:
         )
 
         with st.spinner("Searching..."):
-            results: Dict[str, Any] = search(st.session_state.current_query)
+            results: dict[str, Any] = search(st.session_state.current_query)
             st.session_state.search_results = results
 
         # Display results
@@ -165,7 +166,7 @@ def main() -> None:
                     and st.session_state.current_item
                 ):
                     # Find the positive passages
-                    current_item_data: Dict[str, Any] = st.session_state.current_item
+                    current_item_data: dict[str, Any] = st.session_state.current_item
                     passages = current_item_data["passages"]
                     passage_texts = passages["passage_text"]
                     is_selected = passages["is_selected"]
@@ -213,9 +214,9 @@ def main() -> None:
             st.header("📊 Performance Analysis")
 
             # Check if top result matches any positive passage
-            search_results: Dict[str, Any] = st.session_state.search_results
-            documents: List[Tuple[str, float, str]] = search_results["documents"]
-            current_item_analysis: Dict[str, Any] = st.session_state.current_item
+            search_results: dict[str, Any] = st.session_state.search_results
+            documents: list[tuple[str, float, str]] = search_results["documents"]
+            current_item_analysis: dict[str, Any] = st.session_state.current_item
             passages = current_item_analysis["passages"]
             passage_texts = passages["passage_text"]
             is_selected = passages["is_selected"]

@@ -2,13 +2,11 @@ import json
 import logging
 import os
 from datetime import datetime
-from typing import Dict, Tuple
 
 import openai
 import streamlit as st
 import torch
-from transformers import (AutoModelForCausalLM,
-                          AutoModelForSequenceClassification, AutoTokenizer)
+from transformers import AutoModelForCausalLM, AutoModelForSequenceClassification, AutoTokenizer
 
 from common import utils
 from models import reddit_summariser
@@ -19,7 +17,7 @@ st.set_page_config(
 )
 
 @st.cache_resource
-def load_models() -> Tuple[bool, Dict]:
+def load_models() -> tuple[bool, dict]:
     """Load all three models - cached at the resource level"""
     try:
         device = utils.get_device()
@@ -85,7 +83,7 @@ class ModelManager:
 
 
 class SummaryGenerator:
-    def __init__(self, models: Dict):
+    def __init__(self, models: dict):
         self.models = models
 
     def format_reddit_post(self, post_text: str) -> str:
@@ -159,7 +157,7 @@ class SummaryGenerator:
 
     def compare_summaries(
             self, post_text: str, sft_summary: str, ppo_summary: str
-    ) -> Dict:
+    ) -> dict:
         """Compare two summaries using reward model"""
         sft_score = self.get_reward_score(post_text, sft_summary)
         ppo_score = self.get_reward_score(post_text, ppo_summary)
@@ -188,7 +186,7 @@ class PublicModelAPI:
 
     def compare_summaries(
             self, post_text: str, sft_summary: str, ppo_summary: str
-    ) -> Dict:
+    ) -> dict:
         """Have ChatGPT compare the two summaries and pick the better one"""
         try:
             prompt = f"""Given the following Reddit post, please evaluate which of the two summaries is better.
@@ -436,7 +434,7 @@ Top comments:
             )
 
         st.write(f"**ChatGPT's Choice:** {chatgpt_comparison['winner']}")
-        st.write(f"**Explanation:** ")
+        st.write("**Explanation:** ")
         st.write(f"{chatgpt_comparison['explanation']}")
 
         # Final comparison table
