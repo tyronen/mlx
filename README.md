@@ -138,9 +138,19 @@ This was demonstration exercise which merely attempted to train the model, not u
 
 ## Week 5b - Audio transcode
 
-This does not have training of its own. Instead, we have live single-step gradient descent. The backend therefore requires a GPU. Run it with  `uv run python api/server.py`. 
+This does not have training of its own. Instead, we have live single-step gradient descent. 
 
-This has a separate UX written in TypeScript. Run it with `cd audio_transcode && npm run dev`.
+The backend is best run with a GPU, unless you use small or base models only. Run it with  `./api_prod.sh`.
+
+This has a separate UX written in TypeScript. Run it on a laptop with 
+
+```
+cd audio_transcode
+npm run dev
+npm run dev -- -- --server-host=<gpu host name>
+```
+
+Yes, you really need all those dashes so both npm's and Vite's parsing can handle it. 
 
 ## Week 6 - Reddit summariser
 
