@@ -6,7 +6,7 @@
 - **Install deps (pod)**: `./scripts/pod_sync.sh` — never bare `uv sync`/`uv run` there; pod torch/numpy are template-matched and must stay on system versions (venv uses `--system-site-packages`, sync skips the torch stack, interactive shells enforce `UV_NO_SYNC=1`)
 - **Run training**: `uv run python -m training.<module>.train_models` (runs on RunPod GPU, not locally)
 - **Type check**: `pyright` (basic mode via pyrightconfig.json)
-- **Run single test**: `uv run python week2/test_full_search.py` (standalone scripts, no pytest)
+- **Run single test**: `uv run python tests/msmarco_search/test_full_search.py` (standalone scripts, no pytest)
 
 ## Architecture
 

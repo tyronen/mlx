@@ -1,10 +1,13 @@
 import json
-import pandas as pd
+from pathlib import Path
+
 import numpy as np
-from typing import List, Tuple, Dict, Any
+import pandas as pd
+
+DATA_DIR = Path("data")
 
 
-def analyze_alignment_heads(json_file_path: str, model_name: str = "large-v3"):
+def analyze_alignment_heads(json_file_path: str | Path, model_name: str = "large-v3"):
     """
     Analyze alignment heads performance from CrisperWhisper head_results.json
 
@@ -14,7 +17,7 @@ def analyze_alignment_heads(json_file_path: str, model_name: str = "large-v3"):
     """
 
     # Load the JSON data
-    with open(json_file_path, "r") as f:
+    with open(json_file_path) as f:
         data = json.load(f)
 
     # Filter for the specified model
@@ -22,7 +25,7 @@ def analyze_alignment_heads(json_file_path: str, model_name: str = "large-v3"):
 
     if not model_data:
         print(f"No data found for model: {model_name}")
-        available_models = set(entry.get("model") for entry in data)
+        available_models = {entry.get("model") for entry in data}
         print(f"Available models: {available_models}")
         return
 
@@ -47,46 +50,36 @@ def analyze_alignment_heads(json_file_path: str, model_name: str = "large-v3"):
     f1_col = "F1_collar.0.1"
     iou_col = "avg_iou_collar.0.1"
 
-    print(f"\n=== Performance Statistics (Single Heads) ===")
-    print(
-        f"F1-score range: {single_heads[f1_col].min():.6f} - {single_heads[f1_col].max():.6f}"
-    )
-    print(
-        f"IoU range: {single_heads[iou_col].min():.6f} - {single_heads[iou_col].max():.6f}"
-    )
+    print("\n=== Performance Statistics (Single Heads) ===")
+    print(f"F1-score range: {single_heads[f1_col].min():.6f} - {single_heads[f1_col].max():.6f}")
+    print(f"IoU range: {single_heads[iou_col].min():.6f} - {single_heads[iou_col].max():.6f}")
     print(f"F1-score mean: {single_heads[f1_col].mean():.6f}")
     print(f"IoU mean: {single_heads[iou_col].mean():.6f}")
 
     # Top performers by F1-score
-    print(f"\n=== Top 20 Single Heads by F1-Score ===")
+    print("\n=== Top 20 Single Heads by F1-Score ===")
     top_f1 = single_heads.nlargest(20, f1_col)
-    for idx, row in top_f1.iterrows():
-        print(
-            f"[{row['layer']}, {row['head']}]: F1={row[f1_col]:.6f}, IoU={row[iou_col]:.6f}"
-        )
+    for _, row in top_f1.iterrows():
+        print(f"[{row['layer']}, {row['head']}]: F1={row[f1_col]:.6f}, IoU={row[iou_col]:.6f}")
 
     # Top performers by IoU
-    print(f"\n=== Top 20 Single Heads by IoU ===")
+    print("\n=== Top 20 Single Heads by IoU ===")
     top_iou = single_heads.nlargest(20, iou_col)
-    for idx, row in top_iou.iterrows():
-        print(
-            f"[{row['layer']}, {row['head']}]: F1={row[f1_col]:.6f}, IoU={row[iou_col]:.6f}"
-        )
+    for _, row in top_iou.iterrows():
+        print(f"[{row['layer']}, {row['head']}]: F1={row[f1_col]:.6f}, IoU={row[iou_col]:.6f}")
 
     # Combined score (you can adjust the weighting)
-    single_heads["combined_score"] = (
-        0.7 * single_heads[f1_col] + 0.3 * single_heads[iou_col]
-    )
+    single_heads["combined_score"] = 0.7 * single_heads[f1_col] + 0.3 * single_heads[iou_col]
 
-    print(f"\n=== Top 20 Single Heads by Combined Score (0.7*F1 + 0.3*IoU) ===")
+    print("\n=== Top 20 Single Heads by Combined Score (0.7*F1 + 0.3*IoU) ===")
     top_combined = single_heads.nlargest(20, "combined_score")
-    for idx, row in top_combined.iterrows():
+    for _, row in top_combined.iterrows():
         print(
             f"[{row['layer']}, {row['head']}]: F1={row[f1_col]:.6f}, IoU={row[iou_col]:.6f}, Combined={row['combined_score']:.6f}"
         )
 
     # Performance by layer
-    print(f"\n=== Performance by Layer (Single Heads) ===")
+    print("\n=== Performance by Layer (Single Heads) ===")
     layer_stats = (
         single_heads.groupby("layer")
         .agg({f1_col: ["mean", "max"], iou_col: ["mean", "max"], "head": "count"})
@@ -100,7 +93,7 @@ def analyze_alignment_heads(json_file_path: str, model_name: str = "large-v3"):
     iou_95th = np.percentile(single_heads[iou_col], 95)
     iou_90th = np.percentile(single_heads[iou_col], 90)
 
-    print(f"\n=== Performance Thresholds ===")
+    print("\n=== Performance Thresholds ===")
     print(f"F1-score 95th percentile: {f1_95th:.6f}")
     print(f"F1-score 90th percentile: {f1_90th:.6f}")
     print(f"IoU 95th percentile: {iou_95th:.6f}")
@@ -111,27 +104,25 @@ def analyze_alignment_heads(json_file_path: str, model_name: str = "large-v3"):
         (single_heads[f1_col] >= f1_90th) | (single_heads[iou_col] >= iou_90th)
     ].sort_values("combined_score", ascending=False)
 
-    print(f"\n=== High-Performing Heads (90th percentile+) ===")
+    print("\n=== High-Performing Heads (90th percentile+) ===")
     print(f"Count: {len(high_performers)}")
 
     alignment_heads = []
-    for idx, row in high_performers.iterrows():
+    for _, row in high_performers.iterrows():
         alignment_heads.append([int(row["layer"]), int(row["head"])])
-        print(
-            f"[{row['layer']}, {row['head']}]: F1={row[f1_col]:.6f}, IoU={row[iou_col]:.6f}"
-        )
+        print(f"[{row['layer']}, {row['head']}]: F1={row[f1_col]:.6f}, IoU={row[iou_col]:.6f}")
 
     # Multi-head combinations analysis
     multi_heads = df[df["num_heads"] > 1]
     if len(multi_heads) > 0:
-        print(f"\n=== Top Multi-Head Combinations ===")
+        print("\n=== Top Multi-Head Combinations ===")
         top_multi = multi_heads.nlargest(10, f1_col)
-        for idx, row in top_multi.iterrows():
+        for _, row in top_multi.iterrows():
             print(f"{row['head_str']}: F1={row[f1_col]:.6f}, IoU={row[iou_col]:.6f}")
 
         # Find the best overall combination
         best_overall = multi_heads.loc[multi_heads[f1_col].idxmax()]
-        print(f"\n=== Best Overall Combination ===")
+        print("\n=== Best Overall Combination ===")
         print(f"Heads: {best_overall['heads']}")
         print(f"F1-Score: {best_overall[f1_col]:.6f}")
         print(f"IoU: {best_overall[iou_col]:.6f}")
@@ -146,7 +137,8 @@ def analyze_alignment_heads(json_file_path: str, model_name: str = "large-v3"):
     print(f"alignment_heads = {optimal_alignment_heads}")
 
     # Save results to files
-    output_file = f"data/{model_name}_alignment_analysis.csv"
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    output_file = DATA_DIR / f"{model_name}_alignment_analysis.csv"
     single_heads.to_csv(output_file, index=False)
     print(f"\nDetailed results saved to: {output_file}")
 
@@ -163,18 +155,18 @@ def analyze_alignment_heads(json_file_path: str, model_name: str = "large-v3"):
         },
     }
 
-    with open(f"data/{model_name}_recommended_heads.json", "w") as f:
+    with open(DATA_DIR / f"{model_name}_recommended_heads.json", "w") as f:
         json.dump(recommendations, f, indent=2)
 
     return single_heads, multi_heads, recommendations
 
 
-def compare_models(
-    json_file_path: str, models: List[str] = ["large-v3", "large-v3-turbo"]
-):
+def compare_models(json_file_path: str | Path, models: list[str] | None = None):
     """Compare performance across different models"""
+    if models is None:
+        models = ["large-v3", "large-v3-turbo"]
 
-    with open(json_file_path, "r") as f:
+    with open(json_file_path) as f:
         data = json.load(f)
 
     print("=== Model Comparison ===")
@@ -199,23 +191,16 @@ def compare_models(
 
 
 if __name__ == "__main__":
-    # Usage example
-    json_file_path = "data/head_results.json"  # Update this path
+    json_file_path = DATA_DIR / "head_results.json"
 
     # Analyze large-v3
     print("Analyzing whisper-large-v3...")
-    single_heads_v3, multi_heads_v3, recs_v3 = analyze_alignment_heads(
-        json_file_path, "large-v3"
-    )
+    analyze_alignment_heads(json_file_path, "large-v3")
 
     # Analyze large-v3-turbo if available
     print("\n" + "=" * 80)
     print("Analyzing whisper-large-v3-turbo...")
-    try:
-        single_heads_turbo, multi_heads_turbo, recs_turbo = analyze_alignment_heads(
-            json_file_path, "large-v3-turbo"
-        )
-    except:
+    if analyze_alignment_heads(json_file_path, "large-v3-turbo") is None:
         print("No data found for large-v3-turbo")
 
     # Compare models
