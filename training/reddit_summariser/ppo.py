@@ -1,15 +1,20 @@
 import time
 
 import torch
-import wandb
 from datasets import load_dataset
 from peft import LoraConfig, get_peft_model
 from torch.utils.data import DataLoader
-from transformers import (AutoConfig, AutoModelForCausalLM,
-                          AutoModelForSequenceClassification, AutoTokenizer,
-                          DataCollatorWithPadding, GenerationConfig)
+from transformers import (
+    AutoConfig,
+    AutoModelForCausalLM,
+    AutoModelForSequenceClassification,
+    AutoTokenizer,
+    DataCollatorWithPadding,
+    GenerationConfig,
+)
 from trl import PPOConfig, PPOTrainer, create_reference_model
 
+import wandb
 from common import utils
 from models import reddit_summariser
 

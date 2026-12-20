@@ -1,13 +1,12 @@
 import time
 
 import torch
-import wandb
 from datasets import load_dataset
 from peft import LoraConfig, get_peft_model
-from transformers import (AutoModelForCausalLM, AutoTokenizer,
-                          EarlyStoppingCallback)
+from transformers import AutoModelForCausalLM, AutoTokenizer, EarlyStoppingCallback
 from trl import SFTConfig, SFTTrainer
 
+import wandb
 from common import utils
 from models import reddit_summariser
 

@@ -6,8 +6,7 @@ from datetime import datetime
 import streamlit as st
 import torch
 from openai import OpenAI
-from transformers import (AutoModelForCausalLM,
-                          AutoModelForSequenceClassification, AutoTokenizer)
+from transformers import AutoModelForCausalLM, AutoModelForSequenceClassification, AutoTokenizer
 
 from common import utils
 from models.reddit_summariser import PPO_DIR, REWARD_DIR, SFT_DIR

@@ -5,17 +5,23 @@ import time
 
 import torch
 import torch.nn as nn
-import wandb
 from datasets import load_dataset
 from peft import LoraConfig, get_peft_model
 from torch.utils.data import Dataset, Subset
 from tqdm import tqdm
-from transformers import (AutoModelForCausalLM,
-                          AutoModelForSequenceClassification, AutoTokenizer,
-                          PreTrainedModel, Trainer, TrainingArguments)
+from transformers import (
+    AutoModelForCausalLM,
+    AutoModelForSequenceClassification,
+    AutoTokenizer,
+    PreTrainedModel,
+    Trainer,
+    TrainingArguments,
+)
 from transformers.modeling_outputs import SequenceClassifierOutput
 
+import wandb
 from common import utils
+from models import reddit_summariser
 
 scaling_factor = 20
 

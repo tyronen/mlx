@@ -1,3 +1,9 @@
+from copy import deepcopy
+
+import numpy as np
+import torch
+from tqdm import tqdm
+
 BASE = "Qwen/Qwen3-0.6B"
 DATA_DIR = "data"
 TMP_DIR = "/dev/shm/.cache"

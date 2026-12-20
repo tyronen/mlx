@@ -29,6 +29,7 @@ training = [
   "torchinfo==1.8.0",
   "torchvision",
   "tqdm==4.70.1",
+  "trl==0.19.1",
   "wandb==0.31.3",
 ]
 api = [

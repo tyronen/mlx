@@ -4,14 +4,15 @@ import torch
 from datasets import load_dataset
 from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
 
-import utils
+from common import utils
+from models import reddit_summariser
 
 # --- Load tokenizer and dataset ---
 
 dataset = load_dataset("CarperAI/openai_summarize_tldr", split="valid")
 # dataset = load_dataset(data_path, split="train")
 
-model_name = utils.BASE
+model_name = reddit_summariser.BASE
 tokenizer = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
 tokenizer.pad_token = tokenizer.eos_token
 
@@ -31,7 +32,7 @@ inputs = tokenizer(
 inputs = {k: v.to(device) for k, v in inputs.items()}
 
 # --- Try loading merged model first ---
-merged_model_dir = utils.SFT_DIR
+merged_model_dir = reddit_summariser.SFT_DIR
 if os.path.exists(os.path.join(merged_model_dir, "model.safetensors")):
     print("Using merged SFT model for inference.")
     sft_model = AutoModelForCausalLM.from_pretrained(
@@ -41,7 +42,7 @@ if os.path.exists(os.path.join(merged_model_dir, "model.safetensors")):
     sft_model.eval()
 else:
     print("Merged model not found. Falling back to PEFT LoRA adapter weights.")
-    from peft import PeftModel, PeftConfig
+    from peft import PeftConfig, PeftModel
 
     sft_model_dir = "data/sft-separate"
     peft_config = PeftConfig.from_pretrained(sft_model_dir)
@@ -73,7 +74,7 @@ with torch.no_grad():
     )
 
 # --- Generate with Base model ---
-base_config = GenerationConfig.from_pretrained(utils.BASE)
+base_config = GenerationConfig.from_pretrained(reddit_summariser.BASE)
 with torch.no_grad():
     base_outputs = base_model.generate(
         **inputs,

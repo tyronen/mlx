@@ -1,9 +1,10 @@
 import torch
 from datasets import load_dataset
 from tqdm import tqdm
-from transformers import AutoTokenizer, AutoModelForSequenceClassification
+from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-import utils
+from common import utils
+from models import reddit_summariser
 
 
 def get_reward_score(prompt, summary):
@@ -24,7 +25,7 @@ def get_reward_score(prompt, summary):
 
 
 device = utils.get_device()
-REWARD_MODEL_PATH = utils.REWARD_DIR
+REWARD_MODEL_PATH = reddit_summariser.REWARD_DIR
 
 tokenizer = AutoTokenizer.from_pretrained(REWARD_MODEL_PATH)
 model = AutoModelForSequenceClassification.from_pretrained(
