@@ -1,9 +1,9 @@
 # profile_model.py
 import torch
 import time
-import utils
-from models import ComplexTransformer
-from train_complex_model import make_dataloader, hyperparameters
+from common import utils
+from models.complex_mnist import ComplexTransformer
+from training.complex_mnist.train_complex_model import make_dataloader, hyperparameters
 
 def run_profiler():
     """Run a diagnostic to isolate performance bottlenecks."""
@@ -19,7 +19,12 @@ def run_profiler():
     # --- 1. Profile the DataLoader ---
     print("Profiling DataLoader performance...")
     # Use your training dataloader settings
-    train_dataloader = make_dataloader("data/composite_train.pt", device, shuffle=True)
+    train_dataloader = make_dataloader(
+        "data/composite_train.pt",
+        device,
+        shuffle=True,
+        batch_size=hyperparameters["batch_size"],
+    )
     
     start_time = time.time()
     for i, batch in enumerate(train_dataloader):

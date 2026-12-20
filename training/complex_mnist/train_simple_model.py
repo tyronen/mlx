@@ -12,11 +12,11 @@ from torchvision.transforms import v2
 import wandb
 from tqdm import tqdm
 
-from models import VitTransformer
-import utils
+from common import utils
+from models.complex_mnist import SIMPLE_MODEL_FILE, VitTransformer
 
 # config given here represents approximate best run, according to sweep experiments (should achieve 99% test acc)
-# NB. a similar 99% result was achieved with 32 epochs on: ffn_dims=1024, num_heads=32, patch_size=7, weight_decay=1e-2 (see sweeps/9wmxmvo1.csv)
+# NB. a similar 99% result was achieved with 32 epochs on: ffn_dims=1024, num_heads=32, patch_size=7, weight_decay=1e-2 (see sweeps/complex_mnist/9wmxmvo1.csv)
 hyperparameters = {
     "batch_size": 2048,
     "learning_rate": 5e-4,
@@ -47,6 +47,7 @@ sweep_config = {
         "num_heads": {"values": [64]},
         "dropout": {"values": [0.15]},
         "weight_decay": {"values": [1e-4]},
+        "seed": {"values": [42]},
     },
 }
 
@@ -112,7 +113,7 @@ def run_batch(
     return accuracy, avg_loss
 
 
-def setup_data():
+def setup_data(config):
     """Setup and return datasets and dataloaders."""
     # TODO: add some augmentation here to improve model robustness (e.g. random rotation/affine/perspective)
     train_transform = v2.Compose(
@@ -126,12 +127,10 @@ def setup_data():
     test_transform = v2.Compose([v2.ToImage(), v2.ToDtype(torch.float32, scale=True)])
 
     raw_data = datasets.MNIST(root="data", train=True, download=True, transform=train_transform)
-    stats_dataloader = DataLoader(raw_data, batch_size=len(raw_data.data), shuffle=False)
-    images, _ = next(iter(stats_dataloader))
 
     train_size = int(0.9 * len(raw_data))
     val_size = len(raw_data) - train_size
-    generator = torch.Generator().manual_seed(hyperparameters["seed"])
+    generator = torch.Generator().manual_seed(config["seed"])
     training_data, val_data = random_split(raw_data, [train_size, val_size], generator)
     test_data = datasets.MNIST(root="data", train=False, download=True, transform=test_transform)
 
@@ -152,7 +151,7 @@ def run_single_training(config=None):
     device = utils.get_device()
 
     # Setup data
-    training_data, val_data, test_data = setup_data()
+    training_data, val_data, test_data = setup_data(config)
 
     pin_memory = device.type == "cuda"
     num_workers = 8 if device.type == "cuda" else 0
@@ -211,11 +210,11 @@ def run_single_training(config=None):
     # if we stopped early and have a checkpoint, load it
     if not args.no_save:
         try:
-            checkpoint = torch.load(utils.SIMPLE_MODEL_FILE, weights_only=True, map_location=device)
+            checkpoint = torch.load(SIMPLE_MODEL_FILE, weights_only=True, map_location=device)
             model.load_state_dict(checkpoint["model_state_dict"])
         except FileNotFoundError:
             logging.warning(
-                f"Checkpoint file {utils.SIMPLE_MODEL_FILE} not found, using current model state"
+                f"Checkpoint file {SIMPLE_MODEL_FILE} not found, using current model state"
             )
         except Exception as e:
             logging.warning(f"Failed to load checkpoint: {e}, using current model state")
@@ -255,9 +254,9 @@ def main():
         run_single_training(hyperparameters)
 
         if not args.no_save:
-            logging.info(f"Saved PyTorch Model State to {utils.SIMPLE_MODEL_FILE}")
+            logging.info(f"Saved PyTorch Model State to {SIMPLE_MODEL_FILE}")
             artifact = wandb.Artifact(name="simple_model", type="model")
-            artifact.add_file(utils.SIMPLE_MODEL_FILE)
+            artifact.add_file(SIMPLE_MODEL_FILE)
             run.log_artifact(artifact)
         run.finish(0)
 
@@ -309,7 +308,7 @@ def run_training(
                     "epoch": epoch,
                     "best_loss": best_loss,
                 }
-                torch.save(model_dict, utils.SIMPLE_MODEL_FILE)
+                torch.save(model_dict, SIMPLE_MODEL_FILE)
         else:
             epochs_since_best += 1
         if config["patience"] == -1:

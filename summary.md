@@ -73,7 +73,7 @@ Trains **skip-gram with negative sampling** from scratch on the MS MARCO token s
 - Streams (center, context) pairs via an `IterableDataset`; batch 8192, Adam 3e-3, cosine schedule with warmup, mixed precision, gradient accumulation (optimizer step every 4 batches).
 - Saves the input embeddings + vocab mappings to `data/word2vec_skipgram.pth` — this is the warm start for both towers.
 
-Companion diagnostics: `word2vec_eval.py` sanity-checks the embeddings with analogy and similarity pairs; `analyze_vocab_coverage.py` measures how many MS MARCO tokens fall out-of-vocabulary.
+Companion diagnostics: `eval/msmarco_search/word2vec_eval.py` sanity-checks the embeddings with analogy and similarity pairs; `analyze_vocab_coverage.py` measures how many MS MARCO tokens fall out-of-vocabulary.
 
 ### Step 3 — `preprocess_data.py`: triplet dataset → `data/ms_marco_data.pt`
 Loads all three MS MARCO splits and builds a **document-frequency table** over every passage. The tokenizer (`models/msmarco_tokenizer.Word2VecTokenizer`) wraps the word2vec checkpoint:
@@ -96,41 +96,44 @@ Loads the trained **doc tower only**, extracts every passage from all splits wit
 - Encodes a **5% sample** of the corpus (`documents // 20`) in batches, L2-normalizing each embedding.
 - Stores each doc as a Redis hash `doc:{id}` with `text` (truncated to 200 chars) and the raw float32 embedding bytes, via pipelined writes.
 - Stores ground-truth mappings: `query_positive:{query}` and `query_all:{query}` sets, plus an `all_queries` set for random query selection.
-- Creates a **RediSearch index** `doc_index`: `TextField("text")` + `VectorField("embedding", FLAT, FLOAT32, COSINE)` over `doc:` hashes, writes metadata keys (dim, counts), and saves an RDB dump for production.
+- Indexes the same embeddings into a **Redis 8 VectorSet** `doc_vectors` via `VADD ... FP32` (element name = the `doc:{id}` hash key, so hits join straight to their text), writes metadata keys (`embedding_dim`, `total_docs`, `total_queries`), and saves an RDB dump for production. This replaced the original RediSearch `doc_index` (`FT.CREATE`).
 
 ## 2. Inference (`ui/msmarco_search/main.py` + `ui/msmarco_search_page.py`)
 
 1. **Startup** (`main.py`): loads the checkpoint and instantiates **only the query tower** (the doc tower's work is already baked into Redis), plus the tokenizer and a Redis client (`REDIS_HOST`/`REDIS_PORT` env vars). Exposes `ping`, `version`, `search`, and `get_random_query` (picks from the `all_queries` set and searches it).
-2. **Search** (`do_search`): tokenize the query → query tower forward pass (`no_grad`) → unit-length float32 embedding → `struct.pack` to little-endian bytes → RediSearch query `*=>[KNN 5 @embedding $vec_param AS vector_score]`, sorted by distance. Each hit's cosine distance is converted to similarity (`1 − distance`), returning `(doc_id, similarity, text)` tuples.
+2. **Search** (`do_search`): tokenize the query → query tower forward pass (`no_grad`) → float32 embedding → `VSIM doc_vectors FP32 <bytes> COUNT 5 WITHSCORES`. VectorSet returns cosine rescaled to `(1+cos)/2`, so each score is mapped back with `similarity = 2·score − 1` (the scale the UI thresholds expect), and the element names are `doc:{id}` hash keys looked up for their text. Returns `(doc_id, similarity, text)` tuples.
 3. **Built-in evaluation**: `search` also fetches the query's ground-truth positives from `query_positive:{query}`, reads their stored embeddings from Redis, and computes the **actual dot-product similarity** to the fresh query embedding. The response bundles retrieved docs, ground-truth similarities, latency (ms), and flags for whether the top result matches a ground-truth doc ID.
 4. **Display** (`msmarco_search_page.py`, registered in `ui/webserver.py`): a Streamlit page where you type a manual query or pull a random one from the cached HF train split. It shows the model's top retrieved document side-by-side with the MS MARCO ground-truth positive(s) (color-coded similarity scores, expandable full result list and negative examples), plus a performance panel: exact-text match verdict, top similarity score, and search latency.
 
-## 3. Origins and support scripts (`week2/`)
+## 3. Origins and support scripts
 
-`week2/` is the original **MLXTwoTowers coursework repo** the production code grew out of — the README documents the full workflow: train word2vec and the towers on a remote Computa GPU server, `scp` the artifacts (`word2vec_skipgram.pth`, `datasets.pt`, `models.pth`) back and forth, then `docker compose up` (FastAPI + redis-stack) and run `store_documents.py` to serve search at `localhost:8000/search`. The core scripts it references (`preprocess_data.py`, `train_models.py`, `store_documents.py`, `model.py`, `tokenizer.py`) were later refactored into `training/msmarco_search/`, `models/`, and `ui/msmarco_search/`; what remains in `week2/` is the earlier word2vec, the evaluation harness, and a large debugging toolkit. (The Dockerfile still launches `uvicorn app.main:app`, but `app/` now holds only an empty `__init__.py` — the FastAPI layer was replaced by the Streamlit UI. Scripts importing `from model import ...` / `from tokenizer import ...` are historical and won't run as-is.)
+The production code grew out of the **MLXTwoTowers** coursework repo (week 2), whose README documents the full workflow: train word2vec and the towers on a remote Computa GPU server, `scp` the artifacts (`word2vec_skipgram.pth`, `datasets.pt`, `models.pth`) back and forth, then `docker compose up` (FastAPI + redis-stack) and `store_documents.py` to serve search at `localhost:8000/search`. The original week folder has been absorbed into the unified layout: the pipeline lives in `training/msmarco_search/` + `models/` + `ui/msmarco_search/`, and the supporting scripts were sorted into role-based top-level directories and updated to the current APIs (`common.utils`, `models.msmarco_search`, `models.msmarco_tokenizer`, `training.msmarco_search.dataset`), checkpoint path (`data/twin_towers.pth`), and tokenizer call (`tokenizer(text)["input_ids"]`):
 
-### Earlier word2vec (`week2/word2vec.py`, `word2vec_eval.py`)
-The predecessor of `training/msmarco_search/word2vec.py`: trained on the **text8** corpus instead of MS MARCO, **300-d** embeddings (vs 400), 5 epochs at Adam 0.01, **uniform random** negative samples (vs unigram^0.75), frequent-word subsampling actually applied, and all (center, context) pairs materialized in memory (vs the streaming `IterableDataset`). `week2/word2vec_eval.py` is the fuller evaluation suite: analogy tests with hard accuracy (exact expected word) and soft accuracy (cosine of the target vector), similar/dissimilar pair separation, and per-category cohesion checks. `download.py` / `pullDataset.py` were one-off dataset exploration pulls (the latter saved a v2.1 train parquet).
+- **`eval/msmarco_search/`** — `verify_model.py` (embedding-collapse check), `evaluate.py` (batch retrieval metrics), `word2vec_eval.py` (analogy/similarity suite).
+- **`diagnostics/msmarco_search/`** — the debugging toolkit below, plus the `debug_query_vector.npy` it diffs against.
+- **`experiments/msmarco_search/`** — `download.py` / `pullDataset.py`, one-off HuggingFace dataset explorations.
+- **`tests/msmarco_search/`** — the per-stage and end-to-end search checks.
 
-### Batch evaluation harness (`evaluate.py` → `eval_results.json`)
-Hits the served API (`/ping`, `/random_query`) for N queries (default 100) and aggregates: exact-match rate, **Recall@1/3/5, MRR**, mean top-result and ground-truth similarities, average latency, and a weighted **overall score** (0.4·exact-match + 0.3·Recall@3 + 0.3·MRR) with a color-coded verdict. Raw per-query responses are saved to `eval_results.json` (present in the directory, alongside `data/models.pth`, `data/datasets.pt`, and `wandb/` run logs from the June 2025 training runs).
+### Word2Vec evaluation (`eval/msmarco_search/word2vec_eval.py`)
+The fuller evaluation suite: analogy tests with hard accuracy (exact expected word) and soft accuracy (cosine of the target vector), similar/dissimilar pair separation, and per-category cohesion checks. (The earlier text8/300-d skip-gram variant — uniform negatives, in-memory (center, context) pairs — was retired when the week folder was consolidated.)
 
-### The debugging toolkit — anatomy of a "search returns garbage" investigation
-Most of the remaining scripts are a systematic, bisection-style hunt for why the canonical query *"does human hair stop squirrels"* retrieved irrelevant passages. Each isolates one stage of the pipeline:
+### Batch evaluation harness (`eval/msmarco_search/evaluate.py` → `eval_results.json`)
+Calls the UI's `get_random_query()` **in-process** (no server needed) for N queries (default 100) and aggregates: exact-match rate, **Recall@1/3/5, MRR**, mean top-result and ground-truth similarities, average latency, and a weighted **overall score** (0.4·exact-match + 0.3·Recall@3 + 0.3·MRR) with a color-coded verdict. Raw per-query responses are saved to `eval/msmarco_search/eval_results.json`.
 
-- **Model collapse?** `verify_model.py` encodes several diverse texts through both towers and checks whether different inputs produce identical vectors. `test_anchor_adapter.py` compares a frozen-embedding query tower against the trained one to see whether fine-tuning the word2vec anchor actually improved query↔answer similarity.
-- **Storage bug?** `check_redis_data.py` fetches stored vectors for different doc IDs and checks if they're identical (which would indict `store_documents.py`); `analyze_duplicates.py` groups Redis docs by text and measures embedding similarity of duplicates; `check_redis_index.py` dumps the index schema and indexed-doc count.
+### The debugging toolkit (`diagnostics/msmarco_search/`) — anatomy of a "search returns garbage" investigation
+Most of these scripts are a systematic, bisection-style hunt for why the canonical query *"does human hair stop squirrels"* retrieved irrelevant passages. Each isolates one stage of the pipeline:
+
+- **Model collapse?** `eval/msmarco_search/verify_model.py` encodes several diverse texts through both towers and checks whether different inputs produce identical vectors. `tests/msmarco_search/test_anchor_adapter.py` compares a frozen-embedding query tower against the trained one to see whether fine-tuning the word2vec anchor actually improved query↔answer similarity.
+- **Storage bug?** `check_redis_data.py` fetches stored vectors for different doc IDs and checks if they're identical (which would indict `store_documents.py`); `analyze_duplicates.py` groups Redis docs by text and measures embedding similarity of duplicates; `check_redis_index.py` dumps the index schema and indexed-doc count (written for the old RediSearch `doc_index`, so it now reports the index as missing).
 - **Is the right answer even indexed?** `find_specific_doc.py` brute-force scans all `doc:*` texts for "human hair" + "squirrel" — the check that exposes whether the ground-truth passage made it into the (sampled) index at all.
-- **Vector generation vs Redis query?** `compare_vectors.py` regenerates a "golden" query vector offline and diffs it against `debug_query_vector.npy` dumped by the serving app — identical vectors mean the bug is in the Redis query, different vectors mean the served tower/tokenizer is in a corrupt state.
-- **Similarity math** `debug_search.py`, `test_found_documents.py`, and `test_correct_similarity.py` compute manual dot products between the query embedding and stored (or freshly re-encoded) doc embeddings, comparing the expected answer's score against the bad top results and predicting what Redis's distance should be.
-- **End-to-end** `test_full_search.py` runs the whole pipeline for the squirrel query, tries three KNN query syntaxes, and cross-checks Redis's top-5 against a manual brute-force similarity ranking. `check_training_data.py` is a stub for inspecting the training triplets.
-
-`week2/utils.py` (device selection, logging, `MODEL_FILE = data/models.pth`) is the local predecessor of `common/utils.py` and the current checkpoint path.
+- **Vector generation vs Redis query?** `compare_vectors.py` regenerates a "golden" query vector offline and diffs it against `diagnostics/msmarco_search/debug_query_vector.npy` — identical vectors mean the bug is in the Redis query, different vectors mean the served tower/tokenizer is in a corrupt state.
+- **Similarity math** `debug_search.py`, `tests/msmarco_search/test_found_documents.py`, and `tests/msmarco_search/test_correct_similarity.py` compute manual dot products between the query embedding and stored (or freshly re-encoded) doc embeddings, comparing the expected answer's score against the bad top results and predicting what Redis's distance should be.
+- **End-to-end** `tests/msmarco_search/test_full_search.py` runs the whole pipeline for the squirrel query and cross-checks Redis's top-5 against a manual brute-force similarity ranking (its KNN probes still target the legacy `doc_index` syntax). `check_training_data.py` is a stub for inspecting the training triplets.
 
 ## Key design ideas
 
 - **Asymmetric serving cost**: the expensive doc encoding happens once offline; a live query costs one small GRU forward pass plus a Redis KNN — the classic two-tower trade-off (no cross-attention between query and doc, but sub-linear retrieval).
-- **Unit-normalized embeddings everywhere** (towers, mining, index) so dot product, cosine similarity, and Redis COSINE distance all agree.
+- **Unit-normalized embeddings everywhere** (towers, mining, index) so dot product, cosine similarity, and the Redis VectorSet score all agree.
 - **Progressively harder negatives**: start with the most-similar labeled negative per query (IDF-weighted embedding heuristic), then re-mine with the live model every 5 epochs, on top of free in-batch negatives from the InfoNCE loss.
 - **Warm start, then specialize**: word2vec skip-gram gives both towers a shared semantic vocabulary; separate towers with different learning rates fine-tune query vs. passage representations independently.
 - **Ground truth in the index**: storing `query_positive` sets alongside the vectors makes the UI a live evaluation harness, not just a demo.
@@ -170,13 +173,14 @@ Downloads MNIST (with `RandomAffine(degrees=10, translate=0.1)` augmentation to 
 5. **Greedy autoregressive decode**: start with `[START, BLANK, BLANK, BLANK, BLANK]`; for each position 0…3, run the full model, take `argmax` of that position's logits, stop early on END, and **feed the predicted token back into the next input slot**. Up to 4 forward passes per prediction (no caching of encoder output or KV between steps).
 6. **Display**: predictions rendered in a 2×2 green-bordered grid mirroring the canvases; token 12 shown as "B" (blank quadrant), missing positions left empty if the model emitted END early.
 
-## 3. Origins and support scripts (`week3/`)
+## 3. Origins and support scripts
 
-`week3/` is the original **"Hyperparameter Hippies" MNIST coursework repo** (Tyrone & Dan) the production code grew out of. The README documents the remote-GPU workflow: `send.sh` to sync code to an Nvidia box, `ssh.sh` to set up the environment, `uv run --group cuda124 ...` to train, plus Docker-based deployment and a pnpm slide deck.
+The production code grew out of the **"Hyperparameter Hippies" MNIST coursework repo** (week 3, Tyrone & Dan), which trained on a remote Nvidia box (`send.sh` to sync code, `ssh.sh` to set up the environment, `uv run --group cuda124 ...` to train), deployed via Docker, and presented with a Slidev deck. The week folder has been absorbed into the unified layout:
 
-- **Stage 1 — encoder-only ViT** (`week3/train_model.py`): the single-digit predecessor. Trains `VitTransformer` (same `BaseTransformer` but `use_cls=True`, patch size 4 → 49 tokens on 28×28, CLS token → LayerNorm → 256→128→10 MLP head) on plain MNIST with a 90/10 split, AdamW + label smoothing 0.1, batch 2048, 5 encoders / 64 heads / FFN 2048, up to 95 epochs — config annotated as the approximate best from **wandb grid sweeps** (`sweeps/` holds the CSVs), reaching ~99% test accuracy. Saves to `data/simple.pth`.
-- **Stage 2 — encoder–decoder**: `create_composite_images.py` / `train_complex_model.py` were later refactored into `training/complex_mnist/`, and `week3/utils.py` (device selection, logging, AMP helpers, token constants, local `data/simple.pth` / `data/complex.pth` paths) became `common/utils.py` + `models/complex_mnist.py`.
-- **Profiling toolkit**: `profile_model.py` times the DataLoader in isolation vs. forward/backward passes on dummy GPU batches to find whether training is data-bound or compute-bound; `detailed_profile.py` runs `torch.profiler` (wait/warmup/active schedule, shapes + stacks) over dummy steps and exports TensorBoard traces to `logs/profile` for operator-level bottlenecks.
+- **Stage 1 — encoder-only ViT** (`training/complex_mnist/train_simple_model.py`): the single-digit predecessor. Trains `VitTransformer` (same `BaseTransformer` but `use_cls=True`, patch size 4 → 49 tokens on 28×28, CLS token → LayerNorm → 256→128→10 MLP head) on plain MNIST with a 90/10 split, AdamW + label smoothing 0.1, batch 2048, 5 encoders / 64 heads / FFN 2048, up to 95 epochs — config annotated as the approximate best from **wandb grid sweeps** (`sweeps/complex_mnist/` holds the CSVs and importance/trajectory plots), reaching ~99% test accuracy. Saves to `data/simple_mnist.pth`.
+- **Stage 2 — encoder–decoder**: `training/complex_mnist/create_composite_images.py` / `train_complex_model.py`, with the model and token constants in `models/complex_mnist.py` (which absorbed the coursework `utils.py` alongside `common/utils.py`).
+- **Profiling toolkit** (`diagnostics/complex_mnist/`): `profile_model.py` times the DataLoader in isolation vs. forward/backward passes on dummy GPU batches to find whether training is data-bound or compute-bound; `detailed_profile.py` runs `torch.profiler` (wait/warmup/active schedule, shapes + stacks) over dummy steps and exports TensorBoard traces to `diagnostics/complex_mnist/logs/profile` for operator-level bottlenecks.
+- **Slides**: `slidev/complex_mnist/` (Slidev deck, run with `pnpm dev`).
 
 ## Key design ideas
 

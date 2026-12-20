@@ -35,7 +35,7 @@ parser.add_argument("--project", help="W and B project", default="encoder-decode
 args = parser.parse_args()
 
 
-def make_dataloader(path, device, shuffle):
+def make_dataloader(path, device, shuffle, batch_size):
     tensors = torch.load(path, map_location="cpu")
     dataset = TensorDataset(
         tensors["images"],
@@ -47,7 +47,7 @@ def make_dataloader(path, device, shuffle):
     persistent_workers = num_workers > 0
     return DataLoader(
         dataset,
-        batch_size=hyperparameters["batch_size"],
+        batch_size=batch_size,
         shuffle=shuffle,
         pin_memory=pin_memory,
         num_workers=num_workers,
@@ -140,20 +140,26 @@ def run_single_training(config=None):
 
     if device.type == "cuda":
         torch.set_float32_matmul_precision("medium")
-    train_dataloader = make_dataloader("data/composite_train.pt", device, shuffle=True)
-    val_dataloader = make_dataloader("data/composite_val.pt", device, shuffle=False)
-    test_dataloader = make_dataloader("data/composite_test.pt", device, shuffle=False)
+    train_dataloader = make_dataloader(
+        "data/composite_train.pt", device, shuffle=True, batch_size=config["batch_size"]
+    )
+    val_dataloader = make_dataloader(
+        "data/composite_val.pt", device, shuffle=False, batch_size=config["batch_size"]
+    )
+    test_dataloader = make_dataloader(
+        "data/composite_test.pt", device, shuffle=False, batch_size=config["batch_size"]
+    )
     model = complex_mnist.ComplexTransformer(
-        patch_size=hyperparameters["patch_size"],
-        model_dim=hyperparameters["model_dim"],
-        ffn_dim=hyperparameters["ffn_dim"],
-        num_coders=hyperparameters["num_coders"],
-        num_heads=hyperparameters["num_heads"],
-        dropout=hyperparameters["dropout"],
-        train_pe=hyperparameters["train_pe"],
+        patch_size=config["patch_size"],
+        model_dim=config["model_dim"],
+        ffn_dim=config["ffn_dim"],
+        num_coders=config["num_coders"],
+        num_heads=config["num_heads"],
+        dropout=config["dropout"],
+        train_pe=config["train_pe"],
     ).to(device)
     loss_fn = nn.CrossEntropyLoss()
-    optimizer = optim.Adam(model.parameters(), lr=hyperparameters["learning_rate"])
+    optimizer = optim.Adam(model.parameters(), lr=config["learning_rate"])
 
     model = run_training(
         model=model,

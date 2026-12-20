@@ -1,9 +1,9 @@
 # detailed_profile.py
 import torch
 from torch.profiler import profile, record_function, ProfilerActivity
-import utils
-from models import ComplexTransformer
-from train_complex_model import hyperparameters
+from common import utils
+from models.complex_mnist import ComplexTransformer
+from training.complex_mnist.train_complex_model import hyperparameters
 
 def run_detailed_profiler():
     """Uses the PyTorch Profiler to find operator-level bottlenecks."""
@@ -42,7 +42,9 @@ def run_detailed_profiler():
     with profile(
         activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
         schedule=profiler_schedule,
-        on_trace_ready=torch.profiler.tensorboard_trace_handler('./logs/profile'),
+        on_trace_ready=torch.profiler.tensorboard_trace_handler(
+            "diagnostics/complex_mnist/logs/profile"
+        ),
         record_shapes=True,
         with_stack=True,
     ) as prof:
@@ -65,7 +67,7 @@ def run_detailed_profiler():
     print(prof.key_averages().table(sort_by="cuda_time_total", row_limit=15))
 
     print("\nTo see the detailed trace, run the following command in your terminal:")
-    print("tensorboard --logdir=./logs")
+    print("tensorboard --logdir=diagnostics/complex_mnist/logs")
 
 
 if __name__ == '__main__':
