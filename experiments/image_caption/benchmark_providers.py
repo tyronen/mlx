@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 import os
 from tqdm import tqdm
-import utils
+from common import utils
 
 USER_AGENT = "gg-clip-vit/0.1 (https://github.com/tyrone/gg-clip-vit; tyrone.nicholas@gmail.com)"
 

@@ -1,8 +1,9 @@
 import fiftyone
-import utils
 import time
 import logging
 from pathlib import Path
+
+from common import utils
 
 
 def main():

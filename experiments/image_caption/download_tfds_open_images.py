@@ -9,9 +9,10 @@ import numpy as np
 from pathlib import Path
 import os
 from tqdm import tqdm
-import utils
 import logging
 from PIL import Image
+
+from common import utils
 
 
 def download_open_images_sample(num_images, split="train"):

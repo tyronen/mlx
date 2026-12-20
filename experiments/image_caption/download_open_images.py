@@ -13,7 +13,8 @@ import pandas as pd
 from tqdm import tqdm
 import logging
 import os
-import utils
+
+from common import utils
 
 # Suppress httpx info logging for successful requests
 logging.getLogger("httpx").setLevel(logging.WARNING)

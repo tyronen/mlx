@@ -13,7 +13,7 @@ import asyncio
 import httpx
 import time
 
-import utils
+from common import utils
 from tqdm import tqdm
 import logging
 
