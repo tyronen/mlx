@@ -1,14 +1,14 @@
 import numpy as np
 import torch
-import utils
-from model import QueryTower
-from tokenizer import Word2VecTokenizer
+from common import utils
+from models.msmarco_search import MODEL_FILE, QueryTower
+from models.msmarco_tokenizer import Word2VecTokenizer
 
 # --- 1. Generate the 'golden' vector using the same logic as your working test script ---
 print("--- Generating golden vector ---")
 device = utils.get_device()
 tokenizer = Word2VecTokenizer()
-checkpoint = torch.load(utils.MODEL_FILE, map_location=device)
+checkpoint = torch.load(MODEL_FILE, map_location=device)
 query_tower = QueryTower(
     tokenizer.embeddings,
     embed_dim=checkpoint["embed_dim"],
@@ -18,13 +18,7 @@ query_tower.load_state_dict(checkpoint["query_tower"])
 query_tower.eval()
 query_text = "does human hair stop squirrels"
 with torch.no_grad():
-    tokenized = tokenizer(
-        query_text,
-        return_tensors="pt",
-        padding="max_length",
-        truncation=True,
-        max_length=128,
-    )["input_ids"].to(device)
+    tokenized = tokenizer(query_text)["input_ids"].to(device)
     golden_vector = query_tower(tokenized).cpu().numpy()
     golden_vector = golden_vector / np.linalg.norm(golden_vector)
 print("Golden vector generated.")

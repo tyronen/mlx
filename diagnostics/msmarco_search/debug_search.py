@@ -2,15 +2,15 @@
 import numpy as np
 import redis
 import torch
-import utils
-from model import QueryTower
-from tokenizer import Word2VecTokenizer
+from common import utils
+from models.msmarco_search import MODEL_FILE, QueryTower
+from models.msmarco_tokenizer import Word2VecTokenizer
 
 
 def debug_search():
     device = utils.get_device()
     tokenizer = Word2VecTokenizer()
-    checkpoint = torch.load(utils.MODEL_FILE, map_location=device)
+    checkpoint = torch.load(MODEL_FILE, map_location=device)
 
     query_tower = QueryTower(
         tokenizer.embeddings,
@@ -26,13 +26,7 @@ def debug_search():
     query = "human hair squirrels"
 
     with torch.no_grad():
-        tokenized_query = tokenizer(
-            query,
-            return_tensors="pt",
-            padding="max_length",
-            truncation=True,
-            max_length=128,
-        )["input_ids"].to(device)
+        tokenized_query = tokenizer(query)["input_ids"].to(device)
 
         query_embedding = query_tower(tokenized_query).cpu().numpy().astype(np.float32)
         print(f"Query embedding shape: {query_embedding.shape}")

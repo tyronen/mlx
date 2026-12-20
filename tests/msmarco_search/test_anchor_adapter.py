@@ -1,9 +1,9 @@
 # test_anchor_adapter.py
 import torch
 import numpy as np
-from model import QueryTower, DocTower
-from tokenizer import Word2VecTokenizer
-import utils
+from common import utils
+from models.msmarco_search import DocTower, MODEL_FILE, QueryTower
+from models.msmarco_tokenizer import Word2VecTokenizer
 
 
 def test_anchor_adapter():
@@ -21,7 +21,7 @@ def test_anchor_adapter():
     query_tower_frozen.embedding.weight.requires_grad = False
 
     # Load your trained model (with adapted query embeddings)
-    checkpoint = torch.load(utils.MODEL_FILE, map_location=device)
+    checkpoint = torch.load(MODEL_FILE, map_location=device)
     query_tower_trained = QueryTower(
         tokenizer.embeddings,
         embed_dim=checkpoint["embed_dim"],
@@ -42,13 +42,7 @@ def test_anchor_adapter():
 
     with torch.no_grad():
         # Query with FROZEN embeddings (original Word2Vec space)
-        query_tokens = tokenizer(
-            query_text,
-            return_tensors="pt",
-            padding="max_length",
-            truncation=True,
-            max_length=128,
-        )["input_ids"].to(device)
+        query_tokens = tokenizer(query_text)["input_ids"].to(device)
         query_frozen = query_tower_frozen(query_tokens).cpu().numpy().flatten()
         query_frozen = query_frozen / np.linalg.norm(query_frozen)
 
@@ -57,13 +51,7 @@ def test_anchor_adapter():
         query_trained = query_trained / np.linalg.norm(query_trained)
 
         # Document (always frozen)
-        doc_tokens = tokenizer(
-            answer_text,
-            return_tensors="pt",
-            padding="max_length",
-            truncation=True,
-            max_length=128,
-        )["input_ids"].to(device)
+        doc_tokens = tokenizer(answer_text)["input_ids"].to(device)
         doc_emb = doc_tower(doc_tokens).cpu().numpy().flatten()
         doc_emb = doc_emb / np.linalg.norm(doc_emb)
 

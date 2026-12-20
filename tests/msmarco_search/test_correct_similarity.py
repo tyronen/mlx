@@ -2,16 +2,16 @@
 import redis
 import torch
 import numpy as np
-import utils
-from model import QueryTower
-from tokenizer import Word2VecTokenizer
+from common import utils
+from models.msmarco_search import DocTower, MODEL_FILE, QueryTower
+from models.msmarco_tokenizer import Word2VecTokenizer
 
 
 def test_specific_similarity():
     # Load model
     device = utils.get_device()
     tokenizer = Word2VecTokenizer()
-    checkpoint = torch.load(utils.MODEL_FILE, map_location=device)
+    checkpoint = torch.load(MODEL_FILE, map_location=device)
 
     query_tower = QueryTower(
         tokenizer.embeddings,
@@ -27,13 +27,7 @@ def test_specific_similarity():
     query_text = "does human hair stop squirrels"
 
     with torch.no_grad():
-        tokenized_query = tokenizer(
-            query_text,
-            return_tensors="pt",
-            padding="max_length",
-            truncation=True,
-            max_length=128,
-        )["input_ids"].to(device)
+        tokenized_query = tokenizer(query_text)["input_ids"].to(device)
 
         query_embedding = query_tower(tokenized_query).cpu().numpy().astype(np.float32)
         query_embedding = query_embedding.flatten()
@@ -53,13 +47,7 @@ def test_specific_similarity():
         doc_tower.load_state_dict(checkpoint["doc_tower"])
         doc_tower.eval()
 
-        tokenized_doc = tokenizer(
-            expected_text,
-            return_tensors="pt",
-            padding="max_length",
-            truncation=True,
-            max_length=128,
-        )["input_ids"].to(device)
+        tokenized_doc = tokenizer(expected_text)["input_ids"].to(device)
 
         expected_doc_embedding = (
             doc_tower(tokenized_doc).cpu().numpy().astype(np.float32)
@@ -84,13 +72,7 @@ def test_specific_similarity():
     print("\nComparing with current top results:")
     for i, bad_text in enumerate(current_results):
         with torch.no_grad():
-            tokenized_bad = tokenizer(
-                bad_text,
-                return_tensors="pt",
-                padding="max_length",
-                truncation=True,
-                max_length=128,
-            )["input_ids"].to(device)
+            tokenized_bad = tokenizer(bad_text)["input_ids"].to(device)
 
             bad_doc_embedding = (
                 doc_tower(tokenized_bad).cpu().numpy().astype(np.float32)
@@ -103,7 +85,4 @@ def test_specific_similarity():
 
 
 if __name__ == "__main__":
-    # Import the missing DocTower
-    from model import DocTower
-
     test_specific_similarity()

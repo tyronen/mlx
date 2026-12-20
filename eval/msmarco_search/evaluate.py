@@ -1,30 +1,16 @@
-import requests
 import json
-import time
 from tqdm import tqdm
 import numpy as np
 import argparse
 import logging
 
-# Configuration
-FASTAPI_URL = "http://localhost:8000"
+from ui.msmarco_search.main import get_random_query
 
 
 def setup_logging():
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
     )
-
-
-def get_random_query():
-    """Get a random query from the API"""
-    try:
-        response = requests.get(f"{FASTAPI_URL}/random_query", timeout=5)
-        if response.status_code == 200:
-            return response.json()
-        return None
-    except:
-        return None
 
 
 def calculate_metrics(results_list):
@@ -225,7 +211,7 @@ def main():
     parser.add_argument(
         "--output",
         type=str,
-        default="eval_results.json",
+        default="eval/msmarco_search/eval_results.json",
         help="Output file for detailed results",
     )
     parser.add_argument(
@@ -238,27 +224,27 @@ def main():
     setup_logging()
 
     print(f"🚀 Starting evaluation with {args.num_queries} queries...")
-    print(f"   API URL: {FASTAPI_URL}")
-
-    # Test API connectivity
-    try:
-        response = requests.get(f"{FASTAPI_URL}/ping", timeout=5)
-        if response.status_code != 200:
-            print(f"❌ API not responding properly: {response.status_code}")
-            return
-        print("✅ API connection successful")
-    except:
-        print("❌ Cannot connect to FastAPI server")
-        return
 
     results_list = []
+    seen_queries: set[str] = set()
 
     with tqdm(total=args.num_queries, desc="Evaluating queries") as pbar:
         while len(results_list) < args.num_queries:
             # Get random query
             result = get_random_query()
-            if not result:
+            if not result or "error" in result:
+                logging.error(
+                    "Could not retrieve a random query: %s",
+                    result.get("error") if result else "no result",
+                )
+                break
+
+            query = result.get("query")
+            if args.use_unique_queries and query in seen_queries:
                 continue
+            if query:
+                seen_queries.add(query)
+
             results_list.append(result)
 
             # Update progress bar with current stats
@@ -275,9 +261,6 @@ def main():
                 )
 
             pbar.update(1)
-
-            # Small delay to be nice to the server
-            time.sleep(0.1)
 
     print(f"\n✅ Completed evaluation of {len(results_list)} queries")
 

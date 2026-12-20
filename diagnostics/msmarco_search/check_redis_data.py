@@ -6,9 +6,9 @@
 import redis
 import numpy as np
 import torch
-import utils
-from model import QueryTower
-from tokenizer import Word2VecTokenizer
+from common import utils
+from models.msmarco_search import MODEL_FILE, QueryTower
+from models.msmarco_tokenizer import Word2VecTokenizer
 
 print("--- Redis Data Verification Script ---")
 
@@ -17,7 +17,7 @@ print("--> Generating a known-good query vector...")
 try:
     device = utils.get_device()
     tokenizer = Word2VecTokenizer()
-    checkpoint = torch.load(utils.MODEL_FILE, map_location=device)  #
+    checkpoint = torch.load(MODEL_FILE, map_location=device)  #
     query_tower = QueryTower(
         tokenizer.embeddings,
         embed_dim=checkpoint["embed_dim"],
@@ -30,15 +30,7 @@ try:
 
     query_text = "does human hair stop squirrels"
     with torch.no_grad():
-        tokenized_query = tokenizer(
-            query_text,
-            return_tensors="pt",
-            padding="max_length",
-            truncation=True,
-            max_length=128,
-        )["input_ids"].to(
-            device
-        )  #
+        tokenized_query = tokenizer(query_text)["input_ids"].to(device)
         correct_query_embedding = query_tower(tokenized_query).cpu().numpy()
 
     print(f"--> Generated correct embedding for '{query_text}'.")

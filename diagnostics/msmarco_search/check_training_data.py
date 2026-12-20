@@ -1,6 +1,6 @@
 # check_training_data.py
 import torch
-from dataset import DATASET_FILE
+from training.msmarco_search.dataset import DATASET_FILE
 
 
 def check_triplets():

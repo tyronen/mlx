@@ -7,9 +7,9 @@ import torch
 import numpy as np
 
 # Import your project's utility and model files
-import utils
-from model import QueryTower, DocTower
-from tokenizer import Word2VecTokenizer
+from common import utils
+from models.msmarco_search import DocTower, MODEL_FILE, QueryTower
+from models.msmarco_tokenizer import Word2VecTokenizer
 
 print("--- Verification Script Started ---")
 
@@ -19,7 +19,7 @@ print("--> Loading models and tokenizer...")
 try:
     device = utils.get_device()
     tokenizer = Word2VecTokenizer()
-    checkpoint = torch.load(utils.MODEL_FILE, map_location=device)  #
+    checkpoint = torch.load(MODEL_FILE, map_location=device)  #
 
     # Load Query Tower from the checkpoint
     query_tower = QueryTower(
@@ -65,15 +65,7 @@ print(f"\n--> Testing with {len(test_texts)} different sentences.")
 def encode_text(text, tower, tokenizer, device):
     """Tokenizes and encodes a single string using the provided tower."""
     with torch.no_grad():
-        tokenized = tokenizer(
-            text,
-            return_tensors="pt",
-            padding="max_length",
-            truncation=True,
-            max_length=128,
-        )["input_ids"].to(
-            device
-        )  #
+        tokenized = tokenizer(text)["input_ids"].to(device)
 
         # Get the embedding from the tower
         embedding = tower(tokenized).cpu().numpy()
