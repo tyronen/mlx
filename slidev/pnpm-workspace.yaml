@@ -1,0 +1,7 @@
+packages:
+  - complex_mnist
+  - image_caption
+  - reddit_summariser
+
+onlyBuiltDependencies:
+  - esbuild

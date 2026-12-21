@@ -1,0 +1,13 @@
+{
+  "name": "mlx-slides",
+  "private": true,
+  "packageManager": "pnpm@10.12.4+sha512.5ea8b0deed94ed68691c9bad4c955492705c5eeb8a87ef86bc62c74a26b037b08ff9570f108b2e4dbd1dd1a9186fea925e527f141c648e85af45631074680184",
+  "scripts": {
+    "dev:complex_mnist": "pnpm --dir complex_mnist dev",
+    "build:complex_mnist": "pnpm --dir complex_mnist build",
+    "dev:image_caption": "pnpm --dir image_caption dev",
+    "build:image_caption": "pnpm --dir image_caption build",
+    "dev:reddit_summariser": "pnpm --dir reddit_summariser dev",
+    "build:reddit_summariser": "pnpm --dir reddit_summariser build"
+  }
+}
